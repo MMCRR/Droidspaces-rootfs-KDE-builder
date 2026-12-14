@@ -1,54 +1,46 @@
 {
   "archive": "payload.zip",
-  "archiveSha256": "10eaad0ef04882f93696e040b24d57777721899aca746613f4e554346a69d98c",
+  "archiveSha256": "93aa9b0fcaa3ea0eba939cda013e323d28700a3a15165749f98b68315ea2cfae",
   "files": {
-    "usr/share/decky-plugins/armada-compat/CHANGELOG.md": {
-      "mode": 420,
-      "sha256": "7818b2a451620cc06690c606ca47246753635e54178adcfd17a421e875d65666"
-    },
     "usr/share/decky-plugins/armada-compat/LICENSE": {
       "mode": 420,
       "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
     },
     "usr/share/decky-plugins/armada-compat/README.md": {
       "mode": 420,
-      "sha256": "6f3186dd60dacc1cf28757b98ddec76c7554a5b3a83650024af01bd83c42c61f"
+      "sha256": "ba33d15d4d4341462a14fc986271434f9337e706a49d376dc4ac26ae7a15be29"
     },
     "usr/share/decky-plugins/armada-compat/build-manifest.json": {
       "mode": 420,
-      "sha256": "fcb9d53df9304800afd1a6fbab311650bf775e257f2b1f4b0b526c8bcd0147c8"
+      "sha256": "65d8ee8d547cc9459ba2069aaa798954886fcb65b9ef1b2fe1c2f3640b9c9e1d"
     },
     "usr/share/decky-plugins/armada-compat/dist/index.js": {
       "mode": 420,
-      "sha256": "7dda149cdc87a6accc9e3698d82bcc1aedf19646f7405d61d35c425c1f5aef5a"
+      "sha256": "129b7b0d1fd8916184bb00b95feabb3d26db9a3e1c57ae136e92cda2ce58d893"
     },
     "usr/share/decky-plugins/armada-compat/docs/COMPONENTS.md": {
       "mode": 420,
-      "sha256": "b8564dd820785db5ce943eea6e8b084a3ad0a9166cce9b40a43ff1d8d7d59b75"
+      "sha256": "ae398764729ce0a2cb6a7cd5838fd45e280e875049e622f47b363a7fab717fec"
     },
     "usr/share/decky-plugins/armada-compat/docs/DEVELOPMENT.md": {
       "mode": 420,
-      "sha256": "ff3ebd6b95496eb4de3ca76ee1a76e4dfc810f8930f67bf8f551b847a6deb9b8"
+      "sha256": "814024861825289dd6ffc19e5e8928b8fe7fc53525afbaeb61e813444a71de54"
     },
     "usr/share/decky-plugins/armada-compat/docs/FAQ.md": {
       "mode": 420,
-      "sha256": "dd1c3b3c02587e6b987377a7c8a5eccf478b4dd802bb414c45585e1decb3f94f"
+      "sha256": "851224504444179bb853164e6e103fa6980603405d8ad5c0200a55f09530567c"
     },
     "usr/share/decky-plugins/armada-compat/docs/SECURITY.md": {
       "mode": 420,
-      "sha256": "e908db95ad7ac4b87d7dd9933a5154ce12021397068c0b7ef27f1f9e1e5693ed"
+      "sha256": "76b3367aa93cd85428115dbfc3b523107a5cc8aa9a6d1439489363ad71278253"
     },
     "usr/share/decky-plugins/armada-compat/docs/SUPPORT.md": {
       "mode": 420,
-      "sha256": "83af65d2df439e039322dfbb6a609629397ecd549bdc42f6bb10267c1f909c89"
-    },
-    "usr/share/decky-plugins/armada-compat/docs/UPSTREAM.md": {
-      "mode": 420,
-      "sha256": "e4a25bde10d2e68f4b0e947aa32054a26fd2f94602975aebda644d26e14287e9"
+      "sha256": "ae8fae68caf4fd2111ce00978f80fa6d4f923f960d8d62ce55ac3ba8c56d597a"
     },
     "usr/share/decky-plugins/armada-compat/docs/USAGE.md": {
       "mode": 420,
-      "sha256": "186383da6c77d1f39ec398a052021dd343c37cc2ad7d09dac134559bff7a6f64"
+      "sha256": "310c27d555c9473f405c1ff9a2f0bbc012cdf94837a98acf64a8222f545fa092"
     },
     "usr/share/decky-plugins/armada-compat/docs/images/games.png": {
       "mode": 420,
@@ -68,11 +60,11 @@
     },
     "usr/share/decky-plugins/armada-compat/main.py": {
       "mode": 420,
-      "sha256": "bcf878e39509ff9c57cf39cfa61f0af9c23d47cd715b84b191dd1921c5bd3791"
+      "sha256": "6fcefd0d9218b1a263b3e3b1008b3e6950aefeb3e9e647fdbabc4899f2fd77d6"
     },
     "usr/share/decky-plugins/armada-compat/package.json": {
       "mode": 420,
-      "sha256": "586ca202e7146797baaa0b8e410f4b39c593511e43d8a4d8bf0726b404a7116d"
+      "sha256": "72e0e734da665c0c94c087c35337db99eb9d5666a8ca0315c86377dbccbfb714"
     },
     "usr/share/decky-plugins/armada-compat/plugin.json": {
       "mode": 420,
@@ -84,11 +76,11 @@
     },
     "usr/share/decky-plugins/armada-compat/py_modules/armada_compat/common.py": {
       "mode": 420,
-      "sha256": "433250e51a870ad80b0dc62c05b808e16881726dba982f12ec032f60619c1b41"
+      "sha256": "6e50eee90f0b63dffe81c7d30fb7b5ba1ee5548cb0a4c64713ce6846891e33ce"
     },
     "usr/share/decky-plugins/armada-compat/py_modules/armada_compat/compatibility.py": {
       "mode": 420,
-      "sha256": "d17b892ee919a68dd874f11097cafaaa5f138bfc136d81546e928f8ea8e0cf75"
+      "sha256": "15362efaf227f1a4bf64840202375644bb56313c9d56261a3e388c8f2941e328"
     },
     "usr/share/decky-plugins/armada-compat/py_modules/armada_compat/component_catalog.py": {
       "mode": 420,
@@ -116,15 +108,15 @@
     },
     "usr/share/decky-plugins/armada-compat/py_modules/armada_compat/steam.py": {
       "mode": 420,
-      "sha256": "9b6947072c50c39c8c203ac661e6d1cc0596d95e8cc13469c83a74076d9cbc88"
+      "sha256": "f630f17b68e4a37e2da3f5ecebc763ff78b76fc653610d871d7c0922f06015f9"
     },
     "usr/share/decky-plugins/armada-compat/py_modules/armada_compat/tools.py": {
       "mode": 420,
-      "sha256": "d658875e385b845189ff7541903cd09eb1e2d4b254fffcfa2883ddf08f20a607"
+      "sha256": "f52018f725d34828f4eef940b762b3bee02c464c21429be006fec69141fb764f"
     },
     "usr/share/decky-plugins/armada-compat/py_modules/armada_compat/validation.py": {
       "mode": 420,
-      "sha256": "19fa2db40dd51bc172a4cfa29abbaa0d3ad15fbfce086dd0a02e6dbcceadc825"
+      "sha256": "15dde21418c82fed9c12ccb120d781cef8b755463d215f0fdf8ebdc9355a611c"
     },
     "usr/share/decky-plugins/armada-compat/scripts/install.py": {
       "mode": 420,
@@ -133,15 +125,14 @@
   },
   "name": "compat",
   "provenance": {
-    "repository": "https://github.com/sjszero/armada-compat.git",
     "branch": "ds",
-    "commit": "f81a42bb9ee4a50a6360f34b4502df3513e2c870",
-    "version": "0.0.2",
+    "commit": "679fc0baddd00a4c41cc7490b1d6326ce6cfed9a",
+    "releaseArchive": "armada-compat-ds.zip",
+    "releaseArchiveSha256": "f9b082982be5e3abd46ae56e6e4aad711bc1ab2106f4a11401fa07bdc402c26c",
+    "repository": "https://github.com/sjszero/armada-compat.git",
+    "state": "published ds release archive v0.0.1; payload rebuilt from the ZIP with modes normalized to 0644; upstream gates not re-run at this revision",
     "target": "droidspaces",
-    "build": "npm ci && npm run check",
-    "state": "release; software gates passed; live deployment not repeated",
-    "releaseArchive": "armada-compat-ds-v0.0.2.zip",
-    "releaseArchiveSha256": "8853fa9609a4e24f429ec0b86e334f2adb5b3932477d173ea4591e0c1d173034"
+    "version": "0.0.1"
   },
   "replaceDirectories": [
     "usr/share/decky-plugins/armada-compat"

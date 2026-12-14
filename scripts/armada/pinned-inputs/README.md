@@ -1,15 +1,19 @@
 # Pinned Armada runtime and Decky inputs
 
-These three bundles are intentional image build inputs. Runtime and Control retain
-the revisions tested in the Droidspaces container. Compat now pins the ds v0.0.2
-release, replacing the earlier development payload. No node_modules, caches, test
-output, user settings or Steam data are included.
+These three bundles are intentional image build inputs. Runtime keeps the revision
+tested in the Droidspaces container; Control has advanced to a later upstream
+revision that passed its own gates plus an isolated builder replay but is not yet
+loaded by a live container. Runtime is deliberately held behind upstream HEAD: the
+newer armada-decky-sync resolves its track through updates/decky_channel.py and
+armada_os.update_target(), which Droidspaces base images do not provide, so it
+would skip loader seeding and exit 75. Compat pins the ds v0.0.1 release. No
+node_modules, caches, test output, user settings or Steam data are included.
 
 | Bundle | Files | Source |
 | --- | ---: | --- |
 | runtime | 10 | Freedom system_files at the commit recorded in runtime/lock.json |
-| control | 44 | Control v2 at the submodule commit recorded in control/lock.json |
-| compat | 32 | Compat ds v0.0.2 release at the commit recorded in compat/lock.json |
+| control | 44 | Control v2 at the commit recorded in control/lock.json |
+| compat | 30 | Compat ds v0.0.1 release at the commit recorded in compat/lock.json |
 
 Each lock.json records the source revision, build/provenance information, payload
 ZIP SHA256, every installed path, file SHA256 and mode. Compat additionally records
@@ -50,8 +54,10 @@ python3 -m unittest discover -s tests -v
 python3 scripts/armada/configure/install-pinned-armada.py --bundle scripts/armada/pinned-inputs/runtime --root /path/to/isolated-root
 ```
 
-The v0.0.2 release passed software gates on both branches. Its builder pin is
-verified through isolated installation; the formal ZIP was not redeployed to the
-live container during release preparation. Earlier game/UI evidence belongs to
-the development payload. File replay does not verify a complete RootFS build,
+Compat pins the published ds v0.0.1 ZIP: the payload is rebuilt from that archive
+with modes normalized to 0644 and verified through isolated installation. v0.0.2
+is deliberately not pinned because it narrows the upstream-supported Proton
+downloads behind the armada naming; v0.0.1 keeps the wider list. That ZIP was not
+redeployed to the live container, so game/UI evidence still belongs to the
+release candidate payload. File replay does not verify a complete RootFS build,
 first-boot systemd ordering or an image deployment.

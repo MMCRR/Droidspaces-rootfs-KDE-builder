@@ -51,7 +51,7 @@ class PinnedInputsTests(unittest.TestCase):
             manifest, files = INSTALL.read_bundle(BUNDLES / name)
             counts[name] = len(files)
             self.assertEqual(files.keys(), manifest["files"].keys())
-        self.assertEqual(counts, {"runtime": 10, "control": 44, "compat": 32})
+        self.assertEqual(counts, {"runtime": 10, "control": 44, "compat": 30})
 
     def test_runtime_install_is_repeatable(self):
         manifest = self.install("runtime")

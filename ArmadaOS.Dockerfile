@@ -2457,13 +2457,13 @@ RUN set -eux; \
     grep -F 'xdg-desktop-portal*' /etc/dnf/dnf.conf | grep -q '^excludepkgs='; \
     grep -F 'xdg-desktop-portal*' /etc/dnf/dnf.conf | grep -q '^exclude='
 
-# --- 13. Bundled Armada Compat (Droidspaces v0.0.2 release) ------------------
+# --- 13. Bundled Armada Compat (Droidspaces v0.0.1 release) ------------------
 # Keep the independent Compat input after native builds so updates reuse cache.
 COPY scripts/armada/pinned-inputs/compat /tmp/armada-pinned-compat/
 RUN test -f /usr/lib/decky-loader/armada-plugin-seed.py && \
     python3 /usr/libexec/armada/install-pinned-inputs --bundle /tmp/armada-pinned-compat && \
     test -s /usr/share/decky-plugins/armada-compat/dist/index.js && \
-    python3 -c 'import json; from pathlib import Path; m=json.loads(Path("/usr/share/decky-plugins/armada-compat/build-manifest.json").read_text()); assert (m["build_state"], m["version"], m["target"]) == ("release", "0.0.2", "droidspaces")' && \
+    python3 -c 'import json; from pathlib import Path; m=json.loads(Path("/usr/share/decky-plugins/armada-compat/build-manifest.json").read_text()); p=json.loads(Path("/usr/share/decky-plugins/armada-compat/package.json").read_text()); assert (m["schema_version"], m["build_state"], p["version"]) == (1, "development", "0.0.1")' && \
     rm -rf /tmp/armada-pinned-compat
 
 RUN rm -f \

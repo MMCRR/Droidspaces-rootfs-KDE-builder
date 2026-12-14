@@ -1707,3 +1707,79 @@ mangohud /home/Gold/.local/bin/sts2-touch-launch /usr/libexec/armada/armada-game
 用户在修复交付后明确要求创建提交。提交前核对 4 个修改文件和 1 个新增测试文件的内容哈希，均与 `~/.cache/armada-ci-fex-fix-20261211/final-validation.json` 一致；暂存区原为空。Dockerfile 只替换 1 行 FEX 构建调用，脚本、测试与 FEX README 保持上轮已验证内容，本轮仅追加本条维护记录。
 
 将上述 5 个文件归入一个本地修复提交；提交号、完整文件清单和提交后的工作区状态记录在同一证据目录的 `commit-result.json`，以 `git log` 为准。沿用上轮 66 项测试全部覆盖通过的证据，没有因创建提交重复运行测试。本轮未 push、未重新运行 Actions、未执行完整镜像构建；公网下载与镜像级验证的限制保持前节所述。
+
+## 2026-12-13 上游更新后的 pinned inputs 复核（Control 推进，runtime 维持）
+
+### 背景与取证
+
+用户更新了 `~/armadaos-freedom` 与 `~/freedom-control`，要求整理构建容器仓库。核对基线：builder `main@3dce9ee` 干净且**没有** `.gitmodules`／submodule，pin 只由 `scripts/armada/pinned-inputs/*/lock.json` 表达；`~/armadaos-freedom` `main@db2875a1`（tag `20261212.db2875a`）、`~/freedom-control` `main@082e8e7` 均干净并与 origin 同步。原 pin：runtime `06d4485c`、control `b1bfe7ca`、compat `sjszero/armada-compat@f81a42bb`（本轮未变动）。
+
+差分：`06d4485c..db2875a1` 共 95 个提交，`system_files` 25 个文件变化，其中属于 runtime bundle 的 10 个文件只有 2 个变化（`usr/lib/armada/armada_perf.py` +2、`usr/lib/decky-loader/armada-decky-sync` +155/−21）；`b1bfe7ca..082e8e7` 共 14 个提交，`decky/armada-control` 48 个文件变化。
+
+### 先复现打包器，再改 bundle
+
+仓库没有打包脚本，三套 bundle 是手工产物。本轮在 `~/.cache/builder-pin-refresh/repack.py` 写出可复现打包器（文件名排序、`1980-01-01` 时间戳、`(S_IFREG|mode)<<16`、`create_system=3`、deflate 级别 9、无目录条目）。先用它从**旧**提交 `06d4485c` 重打 runtime：10 个文件内容与 mode 全部一致，archive SHA256 与仓库现有 `7f782dd7…` 逐字节相同，证明打包器与既有产物等价；级别 6 得到 24 719 字节／`d94e7fc8…`，与现有 24 657 字节不同，说明级别 9 是既有约定。
+
+### Control 推进
+
+- 在 `082e8e7` 的干净导出树执行 `npm ci`（6 秒，224 个包）与 `npm run build`（freedom-control `0.4.3`，rollup 12.4 秒，rc=0），产物 `dist/index.js` 478 241 字节、`dist/index.js.map` 865 815 字节。
+- 重打 control：44 个目标文件无增删，12 个变化（`dist/index.js`、`dist/index.js.map`、`main.py`、`package.json`、`py_modules/armada_control/config.py`、`power.py`、`steam.py`、`system.py`、`sleep_debug_hook.sh`、`py_modules/freedom_touch/daemon.py`、`haptics.py`、`input_adapter.py`）。`payload.zip` 440 307 → 467 327 字节，archive SHA256 `f3c84e6f…`；lock 的 `provenance.commit` 更新为 `082e8e7a561794b23a495b6c073c1ffcb13fa926`，`packageLockSha256` 由 `b47dc4f7…` 更新为 `18a8bddf…`。
+- 幂等：再次运行打包器输出 `IDENTICAL`、changed=0。
+
+### runtime 维持 `06d4485c` 的依据
+
+上游新 `armada-decky-sync` 开头即 `PYTHONPATH=/usr/lib/armada python3 -m updates.decky_channel`，失败 `return 1`；channel 为空时跳过 `seed_loader`，在没有可用 `PluginLoader` 时 `exit 75`。而新文件 `updates/decky_channel.py`（不在 bundle 内）调用 `armada_os.update_target(timeout=10)`。在本容器实测当前基础镜像的 `armada_os` **没有 `update_target` 属性**（AttributeError），该路径必然失败，Decky 会被永久推迟播种。这与 `pinned-inputs/README.md` 已记录的设计一致（单 bundle 播种、不依赖 bootc/rpm-ostree、屏蔽 vendor channel drop-in），故 runtime pin 保持不动，只把差异记录在案；待基础镜像真正提供 OS 更新通道后再评估推进。`armada_perf.py` 的两行修正（`big` 预设优先取 `ARMADA_MIDDLE_CORES`）受 bundle 提交粒度限制无法单独取用，留待下次整体推进。
+
+### 本轮实际验证
+
+- `python3 -m unittest discover -s tests`：66 项，50 通过、16 项因需要 root 跳过，rc=0（非 root 运行）。
+- 隔离根回放：三套 bundle 安装到 `~/.cache/armada-pin-refresh-20261213/replay-root`（86 个文件），完整执行 `port-fex-to-box64.py` 得到 19 条 `ok`、rc=0；第二次运行 rc=0 且内容不变（幂等）。回放版仅把 4 个绝对路径常量改指向隔离根，补丁逻辑未改。
+- 产物级检查：`node --check` 通过打过补丁的 `dist/index.js`；`py_compile` 通过 `tweaks.py`、`config.py`、`main.py`。
+- `git diff --check` 通过；本轮只改 `scripts/armada/pinned-inputs/control/{lock.json,payload.zip}` 与两份文档。
+
+### 仍未验证的部分
+
+- 未重建 RootFS／Podman 镜像，未部署新镜像；新版 Control v2 未装入运行中的容器，未在真实 Decky 界面验收。
+- `configure-armada-decky.py` 的隔离回放未完成：它需要基础镜像自带的 `/usr/share/decky-loader/PluginLoader` 与 `.loader.version`，bundle 不含该二进制。因 runtime pin 未变动，该步沿用前轮结论。
+- 16 项 root-only 测试本轮未复跑（容器内 `sudo` 需要密码，非交互不可用）。
+- 未 commit、未 push（用户未要求）。
+
+证据保存在 `~/.cache/armada-pin-refresh-20261213/`：`tests-user.log`、`install-bundles.log`、`port-fex-run1.log`、`port-fex-run2.log`、`node-check.log`、`pycompile.log`、`port-fex-replay.py` 与 `replay-root/`；打包器与旧包复现材料在 `~/.cache/builder-pin-refresh/`。
+
+### 上游 Control 测试套件（082e8e7）
+
+- `npm test` 的 node 原生测试段：196 项、190 通过、6 失败、0 跳过。6 项失败全部来自 `test/helpers/loadModule.ts` 的 import 白名单没有登记新增的 `src/components/GameMaintenance.tsx`，报错为 `Unexpected import in tabs/Compatibility.tsx: ../components/GameMaintenance`；该组件在旧 pin `b1bfe7ca` 中不存在，属上游测试夹具滞后。rollup 构建（包含该组件）本身 rc=0，产物可用。
+- `npm test` 用 `&&` 串联，单元段失败后中断；单独补跑三个集成套件均 rc=0：`tests/i18n.test.mjs`（locale 一致性、翻译、优先级、插值、运行时标签）、`tests/tf_integration.test.mjs`（RPC 调用／封装与 Content 页渲染）、`tests/touch_integration.test.mjs`（前缀 RPC、共享变更队列、全局生命周期、页挂载、编辑器保存超出生命周期）。
+- 结论：本次 pin 的软件门为“构建通过 + 190/196 单元 + 3 套集成通过”。6 项失败按上游测试夹具问题记录，未修改上游测试以免产生 fork 漂移。日志在 `~/.cache/armada-pin-refresh-20261213/control-npm-test.log` 与同目录的 `i18n.test.mjs.log`、`tf_integration.test.mjs.log`、`touch_integration.test.mjs.log`。
+
+## 2026-12-13 Compat 回退到 ds v0.0.1
+
+### 背景与取证
+
+用户指示 compat 保持 v0.0.1-ds（`armada-compat-ds.zip`），理由是 v0.0.2 因为 armada 前缀砍掉了上游支持的 Proton 下载。GitHub API 元数据：tag `v0.0.1`，资产 `armada-compat-ds.zip` 442 512 字节，sha256 `f9b082982be5e3abd46ae56e6e4aad711bc1ab2106f4a11401fa07bdc402c26c`，下载后本地实测一致。与本地 `~/armada-compat` 逐文件比对：30 个条目中 28 个源文件与 **ds 分支提交 `679fc0baddd00a4c41cc7490b1d6326ce6cfed9a`** 逐字节相同（`dist/index.js` 是构建产物不在 git 中）；tag `v0.0.1` 指向 main 的 `eac9522`，其树只匹配 17/28，故 pin 记录 ds 提交。ZIP 内 `build-manifest.json` 为 `build_state: development`、`schema_version: 1`，**没有** `version`／`target` 字段，版本号只在 `package.json`（`0.0.1`）里。
+
+### 改动
+
+- `scripts/armada/pinned-inputs/compat/{payload.zip,lock.json}`：payload 由发布 ZIP 重建（`armada-compat/` 前缀替换为 `usr/share/decky-plugins/armada-compat/`），30 个文件；模式统一归一化为 0644——发布 ZIP 里 `build-manifest.json` 是 0600，与 v0.0.2 payload 全 0644 的惯例不一致，归一化后 `/usr/share` 下不会出现 0600 文件。archive SHA256 `93aa9b0f…`、439 430 字节（旧 445 797）。lock 记录 `version 0.0.1`、`releaseArchive armada-compat-ds.zip`、`releaseArchiveSha256 f9b08298…`、`commit 679fc0b…`、`branch ds`，`state` 说明按发布 ZIP 重建且未复跑上游门。
+- `ArmadaOS.Dockerfile` 第 13 段：注释改为 v0.0.1；断言由 `("release", "0.0.2", "droidspaces")` 改为 `(schema_version, build_state, package.json version) == (1, "development", "0.0.1")`——v0.0.1 的 manifest 没有 version／target，原断言必然失败。
+- `tests/test_armada_pinned_inputs.py`：文件数断言 `compat: 32` → `30`。
+- `README.md`、`README_english.md`：Compat 版本号与 Release 链接改 v0.0.1。
+- `scripts/armada/pinned-inputs/README.md`：表格 32 → 30、v0.0.2 → v0.0.1，并写明 v0.0.2 不收的原因（收窄上游 Proton 下载列表）。
+
+### 本轮实际验证
+
+- 下载 ZIP 的 SHA256 与 GitHub API 的 `digest` 一致。
+- 发布 ZIP 自洽：`build-manifest.json` 里 29 条文件哈希与 ZIP 实际内容 29/29 匹配。
+- 隔离根安装三套 bundle（runtime 10／control 44／compat 30）；安装结果与 manifest 逐文件核对 29/29 一致；`dist/index.js` 非空；新版 Dockerfile 断言在安装树上前提下通过。
+- `port-fex-to-box64.py` 在新隔离根上完整回放：29 条 `ok`、rc=0；二次运行 rc=0 且幂等。
+- `python3 -m unittest discover -s tests`：66 项，50 通过、16 项需 root 跳过，rc=0。
+
+### 仍未验证的部分
+
+- 未重建镜像、未部署；v0.0.1 与 v0.0.2 在真实 Decky 里的 Proton 下载列表差异没有运行验证（本轮依据是上游代码差异，未在容器内实测下载行为）。
+- 上游 `scripts/verify_package.py` 只校验他们自己的 dev 包（`artifacts/armada-compat-dev.zip`），不适用于发布资产，因此未采用，改用上述自洽性校验。
+- 未 commit、未 push。
+
+### 死代码清理
+
+`scripts/armada/configure/install-armada-compat.py`（v0.0.1 时期的直连 Release 抓取脚本，5 591 字节，sha256 `09f2d90772970c5174c0a3f80d75bf6e614865a245c100fac13f2f7322e3afe3`）在改用 `pinned-inputs` 后已无任何调用点——全仓库检索只命中本文件的历史记录文字。按用户指示删除；`ArmadaOS.Dockerfile`、`install-pinned-armada.py` 与测试均不依赖它，删除后 66 项测试仍全部通过，`scripts/armada/configure/` 的 `compileall` 返回 0。
