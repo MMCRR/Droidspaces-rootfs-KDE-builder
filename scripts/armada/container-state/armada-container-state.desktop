@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ArmadaOS 容器环境备份
+Name[en]=ArmadaOS container state backup
+Comment=把整理好的容器环境导出成可校验的 bundle，或从 bundle 恢复（Decky 插件、/etc/armada、/usr/local、systemd drop-in、用户配置）
+Comment[en]=Export the curated container environment into a verifiable bundle, or restore it
+TryExec=/usr/local/bin/armada-container-state-gui
+Exec=/usr/local/bin/armada-container-state-gui
+Terminal=false
+Icon=document-save
+Categories=System;
+StartupNotify=true

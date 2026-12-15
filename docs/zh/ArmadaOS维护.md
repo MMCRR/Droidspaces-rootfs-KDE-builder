@@ -1783,3 +1783,140 @@ mangohud /home/Gold/.local/bin/sts2-touch-launch /usr/libexec/armada/armada-game
 ### 死代码清理
 
 `scripts/armada/configure/install-armada-compat.py`（v0.0.1 时期的直连 Release 抓取脚本，5 591 字节，sha256 `09f2d90772970c5174c0a3f80d75bf6e614865a245c100fac13f2f7322e3afe3`）在改用 `pinned-inputs` 后已无任何调用点——全仓库检索只命中本文件的历史记录文字。按用户指示删除；`ArmadaOS.Dockerfile`、`install-pinned-armada.py` 与测试均不依赖它，删除后 66 项测试仍全部通过，`scripts/armada/configure/` 的 `compileall` 返回 0。
+
+## 2026-12-14 容器环境导出/导入工具
+
+### 背景与取证
+
+Droidspaces 容器的 rootfs 是 Android data 分区上的单个目录（`/dev/block/dm-51[/local/Droidspaces/Containers/ArmadaOS/rootfs]`），容器内没有任何宿主存储挂载，`/home`、`/etc` 也不是独立挂载点。因此重建／滚容器会丢掉全部手工整理的环境。用户要求做导出／导入工具，并先看 `~/armadaos-freedom` 有没有可借鉴的实现。
+
+### 上游借鉴结论
+
+`armadaos-freedom` 没有用户态导出／导入工具（它靠 bootc 切换镜像，`/var` 与 `/home` 天然保留）。可借鉴的是三套机制：`usr/lib/armada/updates/decky_transaction.py` 的 schema-1 清单、严格类型校验、临时文件 `os.replace` 加目录 `fsync`、分阶段日志；逐文件 SHA-256 流式校验；以及 `/var/lib/armada`（状态）与 `/etc/armada`（机器配置）的目录约定。工具按这些约定实现。
+
+### 交付物
+
+- `scripts/armada/container-state/armada-container-state.py`：`export`／`verify`／`import`／`inspect`／`profiles` 子命令。bundle 由 `manifest.json`（schema 1，记录来源、roots、排除项、每个条目的 type/mode/uid/gid/mtime/sha256，以及 payload 摘要与字节数）、`payload.tar.zst`、`SHA256SUMS` 组成。profile 为 `decky`／`config`／`local`／`systemd`／`user`，`default` 是合集；缓存、日志、`__pycache__`、git 对象、Steam `compatdata` 与 `steamapps` 默认排除。
+- `scripts/armada/container-state/host-transfer.sh`：宿主侧 `list`／`pull`／`push`，在 rootfs 与 `/sdcard/Download/armada-container-state` 之间搬运 bundle（容器内没有宿主存储挂载，只能宿主侧搬运）；复制后放宽为 `a+rX`，便于容器内普通用户先 `verify`。
+- `scripts/armada/container-state/README.md`：用法、bundle 格式、滚容器后的恢复流程与限制。
+- `tests/test_armada_container_state.py`：12 项测试。
+
+### 本轮实际验证
+
+- 12 项新测试通过（导出／导入往返含 mode 与符号链接、重复导入幂等、默认与额外排除规则、`--dry-run` 不落盘、`--overwrite keep`、payload 篡改被发现、manifest 路径穿越与 payload 成员穿越被拒、schema 校验、profile 递归展开、空导出被拒）；全套 `unittest discover` 78 项，62 通过、16 项需 root 跳过。
+- 真机全量导出：`default` profile 共 1949 条目（1753 文件 + 196 符号链接），267.9 MiB → 111.4 MiB zstd，耗时 9.3 秒；`verify` 1.95 秒通过。
+- 宿主搬运：`host-transfer.sh pull` 将 bundle 复制到 `/sdcard/Download/armada-container-state/`，宿主侧 `payload.tar.zst` 的 SHA256 与 manifest 记录一致（`f013ad0a…`）；`push` 反向复制回 rootfs 成功。
+- 期间修掉两个真实缺陷：manifest 曾记录 tar 流而非压缩文件的摘要与大小（导致 `verify` 必然失败）；默认排除 `**/tmp/**` 过宽，会把任何位于 `/tmp` 下的合法根一起排掉（由测试暴露）。
+
+### 仍未验证的部分
+
+- 尚未在真正重建的新容器里执行完整恢复；本轮只做了隔离根回放与同一容器内的导出／推送往返，首次真机恢复时 systemd 单元重载与 Decky 重新播种仍需人工确认。
+- 工具不校验首启顺序、不重建镜像、不启停服务；Steam 库、`compatdata` 与着色器缓存有意排除。
+- 未 commit、未 push。
+
+### 桌面集成（同日追加）
+
+- `scripts/armada/container-state/armada-container-state-gui.sh`：zenity 优先、kdialog 回退、konsole 兜底的图形包装，菜单四项（导出／恢复／校验／查看）；`--selftest` 与 `--choice=` 供自动化使用，不弹窗。
+- `scripts/armada/container-state/armada-container-state.desktop`：装到 `/usr/share/applications` 与构建用户桌面，做法与 `armada-container-setup` 一致。
+- `ArmadaOS.Dockerfile`：在容器自检段后新增 COPY／chmod／语法检查（`bash -n`、`sh -n`、`ast.parse`），并把 `armada-container-state` 加进桌面图标循环，同时把宿主搬运脚本装为 `/usr/local/bin/armada-container-state-host`。
+- 恢复要写 `/etc` 与 `/usr/local`，而容器会话没有 polkit 认证代理（Dockerfile 里已有同样结论），因此不走 `pkexec`：优先 `sudo -n`，否则开 `konsole` 执行 `sudo` 并在窗口里显示结果。
+- 已装入运行中的容器并验证：`desktop-file-validate` 无告警；`~/Desktop/armada-container-state.desktop`（Gold 属主）与 `/usr/share/applications/armada-container-state.desktop` 就位；`/usr/local/bin/armada-container-state-gui --selftest` 校验现有 1949 条目 bundle 通过。
+- 期间修掉两个问题：`Categories=System;Utility;` 触发 validator 的“双主分类”提示，改为 `System;`；宿主 `push` 回来的 bundle 是 root-only（0640），普通用户无法 `verify`，`host-transfer.sh` 复制后统一 `chmod -R a+rX`。
+- 测试：新增 5 项桌面集成测试（`bash -n`、`sh -n`、`.desktop` 字段、`--selftest` 在无显示环境可跑、Dockerfile 安装项），全套 83 项、67 通过、16 项需 root 跳过。
+- 仍未验证：没有在真实桌面会话里双击图标走完整流程（本轮只在无显示环境跑 `--selftest`，避免打扰正在运行的游戏会话）；`konsole` 提权路径未实测。
+
+### Steam 登录备份（同日追加）
+
+- 取证：容器 Steam 根为 `/home/armada/.local/share/Steam`（`~/.steam/steam` 指向它）。`config.vdf` 里**没有** `ConnectCache`（0 命中）；真正的刷新令牌在 `local.vdf` 的 `MachineUserConfigStore/Software/Valve/Steam/ConnectCache`（键 `7a91fd761`，值 1056 字符；本轮只打印长度与哈希，不输出内容）；`config/loginusers.vdf` 记录 `AutoLogin=1`、`RememberPassword=1`；无 `registry.vdf`、无 `ssfn*`。
+- 新增 `steam` profile：`local.vdf`、`registry.vdf`、`ssfn*`、`config/{config,loginusers,libraryfolders}.vdf`、`userdata/*/config/{localconfig,shortcuts,compat}.vdf`。Steam 根解析顺序：`STEAM_ROOT` → `~/.steam/steam` → `~/.local/share/Steam`。
+- 安全处理（该令牌等同账号访问权）：`steam` **不在** `default` 内；manifest 新增 `contains_secrets`；bundle 目录 0700、三个文件 0600；导出后打印警告；`host-transfer.sh` 默认落点由 `/sdcard/Download/...` 改为 `/data/local/Droidspaces/backups`（仅 root 可读、容器重建后仍存活），复制后 `chown ARMADA_OWNER`（默认 1001:1001）并 `u+rwX,go-rwx`，不再 `a+rX`。
+- 桌面菜单新增“导出（含 Steam 登录凭据）”，确认框里写明凭据范围；`host_hint` 增加“含凭据的 bundle 不要拉到 /sdcard”的提示。
+- 实测：`--profile steam` 单独导出 6 条目、0700/0600、`contains_secrets: true`、`verify` 通过；`--profile default --profile steam` 全量 1960 条目（1764 文件 + 196 符号链接）、268.1 MiB → 111.4 MiB、3.8 秒；宿主 `pull` 到 `/data/local/Droidspaces/backups/` 后 `payload.tar.zst` 的 SHA256 与 manifest 一致（`0319eac8…`），属主 1001、目录 0700、文件 0600；`--selftest` 校验两个 bundle 均通过。
+- 测试：新增 7 项（Steam 根解析、缺根时拒绝、profile 展开、导出标记 secrets 与权限、`default` 不含 steam、宿主默认私有目录、宿主权限处理），全套 90 项、74 通过、16 需 root 跳过。
+- 仍未验证：未在重建后的容器里实测“恢复后 Steam 自动登录”；令牌会随客户端轮换，恢复时若已过期需重新登录；未 commit、未 push。
+
+### 备份入口合并为“勾选要备份的部分”（同日追加）
+
+用户指出把导出拆成两个菜单项不对，要求做成“备份 → 选择需要备份的数据”。据此改动：
+
+- 工具新增 `parts` 子命令：逐行输出 `name<TAB>label<TAB>description<TAB>bytes<TAB>entries<TAB>secret<TAB>state`，作为勾选清单的唯一数据源；`collect()` 增加 `digest` 开关，`parts` 只统计大小不计算哈希。
+- 新增 `PROFILES['all']`（default + steam）与 `profile_names()`／`carries_secrets()`，凭据判定改为传递闭包，避免 `--profile all` 漏标 secrets。
+- 桌面菜单收敛为四项：备份／恢复／校验／查看。“备份”先弹勾选清单（zenity `--checklist`，kdialog 回退），每行带体积与条目数，`steam` 默认不勾；确认框汇总所选部分与总体积，勾了 Steam 才追加凭据警告。
+- 非交互入口 `--parts=decky,steam`（隐含 `--choice=backup`），便于脚本与测试；同时修掉 label 重复拼接导致 bundle 名出现两段时间戳的问题。
+- 实测：`parts` 输出 6 行（decky 176.6 MiB／config 0.0 MiB／local 66.8 MiB／systemd 0.0 MiB／user 24.6 MiB／steam 0.1 MiB，steam 标记 secret=yes）；`--parts=config` 与 `--parts=config,steam` 在临时 stage 上各生成一个 bundle（后者 0700/0600 且打印凭据警告），bundle 名不再重复时间戳。
+- 测试：新增 3 项（`parts` 行结构与顺序、Steam 缺失时该行标记非 ok、凭据传递检测与 `profile_names`），全套 93 项、77 通过、16 项需 root 跳过。
+- 仍未验证：真实桌面会话里点勾选清单的交互没有跑（避免打扰运行中的游戏会话）；未 commit、未 push。
+
+### 备份/恢复实测与一个真实缺陷（同日追加）
+
+按用户要求自行完整跑一遍备份与恢复：
+
+1. 备份：桌面包装的非交互入口 `--parts=decky,config,local,systemd,user,steam` 生成 bundle（1960 条目、268.1 MiB → 111.4 MiB、9.3 秒），`verify` 1.9 秒通过。
+2. 恢复（隔离根）：`--dry-run` 计划 1960 个 create → 实际恢复 6.6 秒 → 按 manifest 逐条目比对 **0 差异**（内容 SHA256、mode、符号链接目标全部一致）。
+3. 滚容器仿真：在恢复树里删 12 个文件、改写 8 个、把 4 个符号链接指向 `/nonexistent`、并整目录删掉 `homebrew/plugins/armada-control`，再恢复 → 68 项被修复（12 replace + 56 create，含整个插件目录）、1892 项 unchanged、比对 **0 差异**。
+4. `--overwrite keep`：本地改动过的 `game-tweaks.json` 被保留（1 keep）；`--overwrite replace` 才覆盖回原内容。
+5. `--only /home/Gold/homebrew/plugins/armada-control`：只恢复该前缀下 44 项。
+6. 真实根只读 dry-run（`--root /`）：1960/1960 **unchanged**，说明 bundle 与现网完全一致。
+7. 用装进容器的副本再跑一次全新隔离恢复：1960 项、6.5 秒、0 差异，Steam 的 `local.vdf` 与 `loginusers.vdf` 均在位。
+
+**期间发现并修复一个真实缺陷**：恢复的安全校验原本对“目标路径本身”做 `resolve()`。`/etc/systemd/user` 下大量条目是**绝对路径符号链接**（systemd wants= 别名），resolve 后会指向 `/usr/lib/systemd/user/...`，被判成“逃逸恢复根”并直接中止整次恢复。现改为只校验**父目录**（`os.replace` 替换的是链接本身，不会写穿到链接目标），并补 3 项回归测试：绝对符号链接条目可正常恢复、父目录符号链接逃逸仍被拒绝且不落盘、删除或篡改的条目可被修复。
+
+测试总数 96 项，80 通过、16 项需 root 跳过。证据：容器内 `/var/tmp/verify-stage/armada-state-desktop-20261214-151403`，宿主 `/data/local/Droidspaces/backups/armada-state-desktop-20261214-151403`（仅 root 可读）。
+
+仍未验证：真实根上的**写入**恢复没有执行——容器内非交互拿不到 root（`sudo` 要密码，会话无 polkit 代理），所以最后一步“sudo 真恢复”仍需用户亲自点一次；`--root /` 的 dry-run 已证明计划与现网一致，写入路径只在隔离根与仿真中验证过。
+
+### 真实根恢复实测（含 1234 默认密码）（同日追加）
+
+用户指出构建镜像时给构建用户设了默认密码 `1234`（`ArmadaOS.Dockerfile:542` 的 `echo "${USERNAME}:1234" | chpasswd`）。我此前以“容器内拿不到 root”为由跳过了真实根写入测试，属于漏查。实测 `echo 1234 | sudo -S` 可用后补齐：
+
+1. 真实根只读 dry-run（root 视角）：用当前状态新做的 bundle 为 1960/1960 unchanged。
+2. 单文件真实写入：删除 `/etc/armada/power-profiles.conf` 后按 `--only` 恢复 → 内容 SHA256 与 manifest 一致，owner／mode／mtime 均还原。
+3. 多文件真实写入：`rm -rf /etc/armada/updates` 后 `--only /etc/armada/updates` 恢复 → `channels.json` 回来且哈希匹配（其 mtime=0 是镜像里的原值，不是缺陷）。
+4. 全量真实恢复（root）：`restored 0 entries / 1960 unchanged`，随后再 dry-run 仍是 1960/1960 unchanged。
+5. GUI 恢复路径端到端：新增 `ARMADA_SUDO_PASSWORD` 直通与 zenity 密码框，`--choice=restore` 走完 dry-run → sudo → 恢复，输出与 CLI 一致。
+6. root 视角曾报 2 项 replace，追查是我自己的改动（Steam 运行中更新了 `localconfig.vdf`、重装过 `armada-container-state`），非工具问题；用当前状态重做 bundle 后归零。
+
+GUI 提权顺序现为：root → `sudo -n` → `ARMADA_SUDO_PASSWORD` → zenity 密码框 → konsole → 报错。
+
+产物：容器内 `/var/tmp/armada-state/armada-state-desktop-20261214-153310`，宿主 `/data/local/Droidspaces/backups/` 三份（各 112 MiB，root 可读、属主 1001）。测试用临时恢复树与中间 bundle 已清理。
+
+仍未验证：没有真正重建一个新容器再恢复（本轮是同容器 + 隔离根 + 仿真破坏）；镜像里的 `1234` 是构建默认密码，实际是否被改过需自查。
+
+### 覆盖面扩展（同日追加）
+
+用户要求「覆盖面再广点」。先做了一次「还漏了什么」的实测盘点，再按盘点结果扩充：原来的 6 个 part 只盖住了 Decky、Armada 配置、`/usr/local`、systemd drop-in 和 `~/.config`+`~/.local/share`，**系统级覆盖（`/etc/xdg`、unit 本体、udev/sysctl/limits/modprobe）、家目录 dotfiles、密钥和 Steam 云存档全都没落地**。
+
+新增 4 个 part，并把 `steam` 从 6 项扩到 16 项。当前 parts（`armada-container-state parts` 实测）：
+
+| part | 内容 | 条目 | 体积 | 敏感 |
+|---|---|---|---|---|
+| `decky` | `/home/{user}/homebrew` | 488 | 176.65 MiB | — |
+| `config` | `/etc/armada`、`/var/lib/armada`、`/etc/box64.box64rc` | 8 | 0.01 MiB | — |
+| `etc-system` **新增** | `/etc/xdg`、`environment.d`、`udev/rules.d`、`sysctl.d`、`security/limits.d`、`modprobe.d`、`systemd/system`、`pipewire`、`wireplumber`、`dconf` | 256 | 0.08 MiB | — |
+| `local` | `/usr/local` | 718 | 66.77 MiB | — |
+| `systemd` | `/etc/systemd/system/*.d`、`/usr/lib/systemd/system/*.d`、`/etc/systemd/user`、`~/.config/systemd/user` | 73 | 0.01 MiB | — |
+| `user` | `/home/{user}/.config`、`/home/{user}/.local/share` | 667 | 24.57 MiB | — |
+| `dotfiles` **新增** | `.bashrc`、`.bash_profile`、`.bash_logout`、`.profile`、`.gitconfig`、`.local/bin`、`.var` | 7 | 0.01 MiB | — |
+| `keys` **新增** | `~/.ssh`、`~/.gnupg`、`~/.mozilla`（当前容器内 0 项，保留敏感标记） | 0 | 0.00 MiB | **是** |
+| `gamesaves` **新增** | Steam 云存档 `{steam}/userdata/*/*/remote`（已含 STS2 存档） | 19 | 0.13 MiB | — |
+| `steam` | 登录与客户端状态（见上），本轮加 `steamapps/*.acf`（7 个）与 `steamapps/compatdata/*/version` | 16 | 0.09 MiB | **是** |
+
+组合与敏感标记同步更新：`all` = `default` + `etc-system` + `dotfiles` + `keys` + `gamesaves` + `steam`（即所有 part）；`SECRET_PROFILES = {steam, keys}`，`carries_secrets()` 走**传递闭包**，所以 `--profile all` 与任何包含它们的组合都会在 manifest 里标 `contains_secrets=true`（本轮 bundle 实测 `contains_secrets: True`）。
+
+**排除规则精确化**：原先全局的 `**/steamapps/**` 把 `steamapps/*.acf`、`steamapps/compatdata/*/version` 一起挡掉了，导致 Steam 库清单收不进来。改为只排除真正的大目录：`**/steamapps/{common,downloading,shadercache,temp,workshop}/**` 与 `**/steamapps/compatdata/*/pfx/**`（当前排除表 23 条）。
+
+**新增 `expand` 子命令**：把聚合名（`default`/`all`/单个 profile）展开为具体 part 名列表，GUI 勾选清单先用它展开再统计体积与凭据标记，避免 `all` 的体积和敏感标记算错。
+
+**宿主侧补全**：`host-transfer.sh pull` 顺带把 `<container>/container.config` 复制到 `<bundle>/host/`（782 B）。那是 rootfs 之外定义 bind 挂载的文件，`import` **不会**碰它，只是随 bundle 一起留档，方便下次滚容器时对照挂载配置。
+
+实测数据（`--parts=all` 全量，20261215-131630）：
+
+1. 备份：**2226 条目**（1864 文件 + 362 符号链接）、281,344,183 B（268.3 MiB）→ payload 116,685,286 B（111.3 MiB），11.1 秒；`verify` 通过。
+2. 恢复到隔离根：6.5 秒，按 manifest 逐条目深度比对 **0 差异**。
+3. root 视角只读 dry-run（`--root /`）：**2226/2226 unchanged**。
+4. 宿主 pull：成功，`host/container.config` 到位（root-only，属主 1001）。
+5. 测试总数 **98 项，82 通过、16 项需 root 跳过**（`OK (skipped=16)`）。
+6. 三件工具已重装入容器，sha256 与仓库逐字节一致：CLI `6be8182e…`、GUI `94f16941…`、`host-transfer.sh` `af344e5a…`。
+7. `scripts/armada/container-state/README.md` 三个段落重写（profile 表、勾选清单机制、宿主搬运）。
+
+仍未验证：真实桌面里点勾选清单的交互（没在运行中的游戏会话上弹窗）；新容器里用这份 bundle 做一次真实恢复（等下次滚容器）。

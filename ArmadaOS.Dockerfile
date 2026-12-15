@@ -1070,6 +1070,18 @@ RUN chmod 0755 /usr/local/bin/armada-container-setup /usr/local/bin/armada-conta
     chmod 0644 /usr/share/applications/armada-container-setup.desktop && \
     bash -n /usr/local/bin/armada-container-setup && \
     bash -n /usr/local/bin/armada-container-setup-gui
+# Container state export/restore: CLI, desktop wrapper, host-side transfer helper
+# and menu entry. Export needs no root; restore writes /etc and /usr/local, so the
+# wrapper runs sudo inside a terminal window (no polkit agent in the session).
+COPY scripts/armada/container-state/armada-container-state.py /usr/local/bin/armada-container-state
+COPY scripts/armada/container-state/armada-container-state-gui.sh /usr/local/bin/armada-container-state-gui
+COPY scripts/armada/container-state/host-transfer.sh /usr/local/bin/armada-container-state-host
+COPY scripts/armada/container-state/armada-container-state.desktop /usr/share/applications/armada-container-state.desktop
+RUN chmod 0755 /usr/local/bin/armada-container-state /usr/local/bin/armada-container-state-gui /usr/local/bin/armada-container-state-host && \
+    chmod 0644 /usr/share/applications/armada-container-state.desktop && \
+    bash -n /usr/local/bin/armada-container-state-gui && \
+    sh -n /usr/local/bin/armada-container-state-host && \
+    python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("/usr/local/bin/armada-container-state").read_text())'
 
 # Both launchers also have to exist on the build user's desktop: the Plasma
 # desktop applet renders the contents of ~/Desktop, so a panel entry alone
@@ -1082,7 +1094,7 @@ RUN chmod 0755 /usr/local/bin/armada-container-setup /usr/local/bin/armada-conta
 RUN set -eux; \
     install -d -m 0755 -o "${USERNAME}" -g "${USERNAME}" "/home/${USERNAME}/Desktop"; \
     rm -f "/home/${USERNAME}/Desktop/armada-anland-game-mode.desktop"; \
-    for entry in armada-return-to-gamemode armada-container-poweroff armada-container-setup; do \
+    for entry in armada-return-to-gamemode armada-container-poweroff armada-container-setup armada-container-state; do \
         install -m 0755 -o "${USERNAME}" -g "${USERNAME}" \
             "/usr/share/applications/${entry}.desktop" \
             "/home/${USERNAME}/Desktop/${entry}.desktop"; \
