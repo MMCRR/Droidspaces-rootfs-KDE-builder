@@ -1920,3 +1920,21 @@ GUI 提权顺序现为：root → `sudo -n` → `ARMADA_SUDO_PASSWORD` → zenit
 7. `scripts/armada/container-state/README.md` 三个段落重写（profile 表、勾选清单机制、宿主搬运）。
 
 仍未验证：真实桌面里点勾选清单的交互（没在运行中的游戏会话上弹窗）；新容器里用这份 bundle 做一次真实恢复（等下次滚容器）。
+
+### 输入 pin 刷新与上游 fork 合入（12-17~18 追加）
+
+用户要求将三条线全部推进：fork 合入、Control pin、Runtime pin。
+
+**fork 合入**：`~/Droidspaces-rootfs-KDE-builder-main`（`Goldzxcbug/…` fork）从 `7fe428b` 到 `416dbd6` 共 3 个新提交，其中只有 `416dbd6`（`enable_chrome` 构建选项）是我们缺的——`7fe428b`（docs 去除 Fedora 43）与 `5d2e665`（Arch KDE 强制 Wayland、Ubuntu 26 apt sources）内容我们已有。cherry-pick 得到 `809165c`，20 文件 +166/-24；2 个冲突都在 README 首屏，保留我们的「九种发行版」并加入 `Google Chrome` 可选。`-C` 参数、`ENABLE_chrome_ARG`、4 个 workflow 输入均已接入，`bash -n` 通过。
+
+**Control pin**：`082e8e7a56` → `c80d5832f377`（4 提交）。干净导出 `npm ci`（224 包）+ `npm run build`（v0.4.3，rollup 12.6s），payload 44 文件只有 `py_modules/armada_control/home_power.py` 变化（其余是两个测试提交），archive `f3c84e6f…` → `1501b7f2…`，`packageLockSha256` 未变（`18a8bddf…`）。语义：Steam 主界面 60 Hz 节能默认关闭。
+
+**Runtime pin**：`06d4485ca647` → `93a6a0dbbd59`（116 提交）。13 个 pin 文件中 5 个变化（`armada_os.py`、`armada_perf.py`、`updates/decky_channel.py`、`updates/decky_ui.py`、`armada-decky-sync`），archive `7f782dd7…` → `821c92f7…`。**新增 3 个 pin 文件**：`armada_os.py`（提供 `update_target()`）、`updates/decky_channel.py`、`updates/decky_ui.py`——上次就是因为 `armada_os` 没有 `update_target()` 才卡住 runtime 推进。测试断言 runtime 10 → 13。
+
+**实测**：
+
+1. 隔离根回放：runtime 13 + control 44 = 57 文件，`armada-decky-sync` 可执行位、`update_target` 到位。
+2. 套件 98 项通过（82 通过 / 16 需 root 跳过）。
+3. 实装到运行中容器（`echo 1234 | sudo -S`）后发现：直接覆盖 pin 文件会把 sync 的 `user_name=armada` 改回上游值，`/home/armada/homebrew` 无 `PluginLoader` → 新 sync 以 **exit 75 失败**。重跑 `configure-armada-decky.py Gold --root /` 后 `user_name=Gold`，服务 `active`、退出码 0，日志正常打印 `system channel unavailable, deferring loader setup`。**所以容器里重装 pin 后必须重跑 decky 适配器**。
+4. 副作用：`systemctl restart armada-decky-sync` 会连带停掉 `plugin_loader.service`（drop-in `Requires=`），重启超时报 `final-sigterm timed out`；`systemctl start plugin_loader` + `daemon-reload` 后恢复 `active`（MainPID 11805），1337 端口返回 403（正常）。
+5. `home_power.py` 新默认已生效（`FileNotFoundError` 分支已消失）。

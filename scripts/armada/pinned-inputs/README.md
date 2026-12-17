@@ -1,17 +1,19 @@
 # Pinned Armada runtime and Decky inputs
 
-These three bundles are intentional image build inputs. Runtime keeps the revision
-tested in the Droidspaces container; Control has advanced to a later upstream
-revision that passed its own gates plus an isolated builder replay but is not yet
-loaded by a live container. Runtime is deliberately held behind upstream HEAD: the
-newer armada-decky-sync resolves its track through updates/decky_channel.py and
-armada_os.update_target(), which Droidspaces base images do not provide, so it
-would skip loader seeding and exit 75. Compat pins the ds v0.0.1 release. No
+These three bundles are intentional image build inputs. Runtime and Control follow
+upstream HEAD as of the last refresh; both passed their own gates plus an isolated
+builder replay and a live container restart. A newer armada-decky-sync resolves its
+track through updates/decky_channel.py and armada_os.update_target(), so runtime now
+pins both of those plus updates/decky_ui.py. A Droidspaces container has no
+rpm-ostree, so the lookup yields an empty target, the sync prints "system channel
+unavailable" and skips loader seeding; it only exits 75 when no PluginLoader is
+executable. configure-armada-decky.py rewrites the account and paths and still
+masks the vendor channel drop-in. Compat pins the ds v0.0.1 release. No
 node_modules, caches, test output, user settings or Steam data are included.
 
 | Bundle | Files | Source |
 | --- | ---: | --- |
-| runtime | 10 | Freedom system_files at the commit recorded in runtime/lock.json |
+| runtime | 13 | Freedom system_files at the commit recorded in runtime/lock.json |
 | control | 44 | Control v2 at the commit recorded in control/lock.json |
 | compat | 30 | Compat ds v0.0.1 release at the commit recorded in compat/lock.json |
 

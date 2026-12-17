@@ -1,6 +1,6 @@
 {
   "archive": "payload.zip",
-  "archiveSha256": "f3c84e6f2d455ace15e9b1860108a19fb24a2d9b35d0e78494a25154edb2cf94",
+  "archiveSha256": "1501b7f2d2ecf278113da055811f20cc2540d39730eca07f96ed1464e70fc634",
   "files": {
     "usr/share/decky-plugins/armada-control/dist/index.js": {
       "mode": 420,
@@ -64,7 +64,7 @@
     },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/home_power.py": {
       "mode": 420,
-      "sha256": "0d63c7c5757effbd9cbaf7817ad8f3fb3611f7b11749b6ea0f6f9b049f107d69"
+      "sha256": "19a0d01e86c3499009fa96cdf27db7d3177e1d99fd3ed3d7a13fe6228cf46f6e"
     },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/power.py": {
       "mode": 420,
@@ -182,7 +182,7 @@
   "name": "control",
   "provenance": {
     "build": "npm ci && npm run build",
-    "commit": "082e8e7a561794b23a495b6c073c1ffcb13fa926",
+    "commit": "c80d5832f377218c24a3470283b8fb5a56d9c5dc",
     "packageLockSha256": "18a8bddfa72067a19604f34116a2f5b04dce855af2821de190cc2a7f4335a2bd",
     "repository": "https://gh.monlor.com/https://github.com/ArmadaOS-Freedom/freedom-control.git",
     "state": "built Control v2 before port-fex-to-box64.py"
