@@ -14,6 +14,9 @@ matching directory rather than at the root, and update the `COPY` lines in
 | `mangohud-container-metrics.patch` | Apply on top of upstream: read the kgsl-3d0 temperature reading and add an EAS energy-model CPU power source. |
 | `build-mangohud-container.sh` | Fetch a pinned upstream commit, apply that patch, produce a drop-in RPM. |
 | `mangohud-energy-model.service` | Bring up the energy-model sysfs entries MangoHud reads at game start. |
+| `presets.conf` | Overlay levels 1-4 installed as `/usr/share/mangohud/presets.conf`: level 4 enables `wine` and runs the version row. |
+| `mangohud-versions.sh` | The level-4 `exec` row (`/usr/local/bin/armada-mangohud-versions`): box64 build while box64-run runs a game, DXVK/vkd3d-proton stamps while a Wine/Proton game runs. |
+| `gamescope-session-mangoapp.patch` | Point the session at the tuned presets file and let gamescope own mangoapp (`--mangoapp`). |
 
 ## `box64/` — x86-64 games on the arm64 container
 

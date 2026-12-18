@@ -1955,3 +1955,18 @@ GUI 提权顺序现为：root → `sudo -n` → `ARMADA_SUDO_PASSWORD` → zenit
 - `PART_INFO` 加标签「工作区仓库」；`PART_ORDER` 中位于 `user` 之后；`all` 同步包含
 - 实测：`workspace` 183 项 / 3.98 MiB；套件 98→100 项（新增 profile 覆盖与 `.git/objects` 排除两项），`OK (skipped=16)`
 - README part 表新增 `workspace` 行；CLI 已重装进容器（sha256 `c7c6de9c15c24cab` 与仓库一致）
+
+### MangoHud 4 级：Wine/DXVK/vkd3d 与 box64 版本行（12-18 追加）
+
+用户要求：4 级在 Wine 游戏里显示 Wine 版本名与 DXVK/vkd3d 版本号，box64 跑游戏时显示 box64 版本号。
+
+- `wine=1`：MangoHud 自己从 `/proc` 找 wineserver 得 `wineVersion`；mangoapp 的 `main.cpp` 会调 `init_system_info()`，所以这条在容器里有效。`winesync` 保持 0（本会话没有 sync 对象）。
+- **`engine_version=0`**：`mangoapp_msg_v1` 只带 `engineName[40]`，不带版本；`app/main.cpp` 从不设置 `version_vk`，所以内置 `engine_version` 在 mangoapp 下会印 `0.0`。改由 exec 行给真实版本。
+- **exec 行**：`exec=/usr/local/bin/armada-mangohud-versions`（`scripts/armada/mangohud/mangohud-versions.sh`，Dockerfile COPY + `sh -n` + `grep -qx` 断言）。脚本：
+  - `pgrep -f '/usr/bin/box64'` 命中时 `box64 -v` → `box64 v0.4.5`
+  - `pgrep -f 'wineserver|/proton '` 命中时读 Proton 的 `files/lib/wine/{dxvk,vkd3d-proton}/version` → `DXVK v3.1.1-47-g6853015 | vkd3d-proton vkd3d-1.1-5641-g44cf7c2`
+  - 两者都无时**不输出**（原生会话保持干净），都中时用 ` | ` 拼一行
+  - `ARMADA_PROTON_GLOB` 可覆盖 Proton glob（默认 `/usr/share/steam/compatibilitytools.d/proton-*`）
+- 只写一条 `exec`：`parseConfigLine` 把同名键放进 `params.options`（unordered_map），多个 `exec=` 只保留最后一个，靠一条 exec 拼行规避。
+- 测试：新增 `tests/test_armada_mangohud.py`（9 项：4 级预设含 `wine=1`/`engine_version=0`/`exec=`、Dockerfile 接线、空/box64/Wine/两者/缺 version 文件 5 个行为），总数 100 → **109，OK (skipped=16)**。
+- 实装验证：把 `presets.conf` 与 `armada-mangohud-versions` 到活动容器后，stub `pgrep`/`box64` 下验证 `box64 v0.4.5` 与 `DXVK v3.1.1-47-g6853015 | vkd3d-proton vkd3d-1.1-5641-g44cf7c2`。中途把 stub box64 写成递归调用导致终端卡住，Ctrl-C 恢复、无残留进程（`pgrep -c` 归零）。

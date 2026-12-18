@@ -2205,8 +2205,15 @@ EOF_RUN
 # Normalize and verify the patched ExecStart script's ownership and mode so a
 # replacement file's 0644 permissions cannot break the next game-mode session.
 COPY scripts/armada/mangohud/presets.conf /usr/share/mangohud/presets.conf
+# Level 4 also reports the box64 build and the DXVK/vkd3d-proton stamps Proton
+# ships. gamescope only sends an engine name to mangoapp, never its version, so
+# the overlay cannot get those from its own engine_version row.
+COPY scripts/armada/mangohud/mangohud-versions.sh /usr/local/bin/armada-mangohud-versions
 COPY scripts/armada/mangohud/gamescope-session-mangoapp.patch /tmp/gamescope-session-mangoapp.patch
 RUN set -eux; \
+    chmod 0755 /usr/local/bin/armada-mangohud-versions; \
+    sh -n /usr/local/bin/armada-mangohud-versions; \
+    grep -qx 'exec=/usr/local/bin/armada-mangohud-versions' /usr/share/mangohud/presets.conf; \
     patch -p1 --batch --fuzz=0 -d / < /tmp/gamescope-session-mangoapp.patch; \
     chown 0:0 /usr/share/gamescope-session-plus/gamescope-session-plus; \
     chmod 0755 /usr/share/gamescope-session-plus/gamescope-session-plus; \
