@@ -1970,3 +1970,13 @@ GUI 提权顺序现为：root → `sudo -n` → `ARMADA_SUDO_PASSWORD` → zenit
 - 只写一条 `exec`：`parseConfigLine` 把同名键放进 `params.options`（unordered_map），多个 `exec=` 只保留最后一个，靠一条 exec 拼行规避。
 - 测试：新增 `tests/test_armada_mangohud.py`（9 项：4 级预设含 `wine=1`/`engine_version=0`/`exec=`、Dockerfile 接线、空/box64/Wine/两者/缺 version 文件 5 个行为），总数 100 → **109，OK (skipped=16)**。
 - 实装验证：把 `presets.conf` 与 `armada-mangohud-versions` 到活动容器后，stub `pgrep`/`box64` 下验证 `box64 v0.4.5` 与 `DXVK v3.1.1-47-g6853015 | vkd3d-proton vkd3d-1.1-5641-g44cf7c2`。中途把 stub box64 写成递归调用导致终端卡住，Ctrl-C 恢复、无残留进程（`pgrep -c` 归零）。
+
+### 迁移后杀戮尖塔２起不来：import 新建目录留成 root（12-18 追加）
+
+- **现象**：`/home/Gold/.local/share/SlayTheSpire2` 是 `root:root 755`，Godot 报 `Could not create directory: 'user://logs'`，手动 box64-run 起动在同一步失败。
+- **范围**：`/home/Gold` + `/home/armada` 下 329 个 root 属主目录、226 个 root 属主文件、2 个链接。那 226 个文件是旧容器本来就 root（例：DeckyClash 插件在 manifest 里 uid=0），**目录才是 bug**（如 `.config/KDE`、`.local/share/armada/turnip`、`SlayTheSpire2/*`）。
+- **原因**：manifest 只记录文件与符号链接，`cmd_import` 用 `target.parent.mkdir(parents=True, exist_ok=True)` 现建中间目录；以 root 跑恢复时这些目录归 root，而文件本身被 `chown(item['uid'])`，于是“文件是你的、目录不是你的”。
+- **立即修复**：`find /home/Gold /home/armada -user root -type d -exec chown 1001:1001 {} +`（0 残留）；`~/.local/share/SlayTheSpire2` 变 Gold，`user://logs` 可建。
+- **工具修复**：新增 `ensure_parents()`——逐级 `mkdir()` 后按条目 `uid/gid` `chown`（仅 root）；`cmd_import` 用它替掉 `mkdir(parents=True)`。新增回归测试 1 项（mock `geteuid`/`chown` 断言新建父目录属主），套件 109 → **110，OK (skipped=16)**。
+- **验证**：手动 `box64-run waitforexitandrun -- ./SlayTheSpire2 --rendering-driver vulkan` 已过 `user://logs`，进入显示阶段（终端无 DISPLAY 属环境限制）。CLI 已重装进容器（sha256 `c502747983fa648f`）。
+- 旁注：Steam 日志 21:44 的 `steamapps is not writable` / `Access Denied` 发生在同一窗口期（目录属主不对），同日 21:47 后已自行恢复；同一个根因。

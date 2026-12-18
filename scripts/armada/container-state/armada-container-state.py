@@ -579,6 +579,26 @@ def selected_by_only(key, only):
     return any(key == prefix or key.startswith(prefix.rstrip('/') + '/') for prefix in only)
 
 
+def ensure_parents(path, item):
+    """Create the missing parents of a restored entry and give them its owner.
+
+    The manifest records files and symlinks only, so the directories between
+    them are recreated here. os.makedirs would leave them owned by whoever runs
+    the restore - root in practice - and the restored user could not write next
+    to its own files. That is how a restored Slay the Spire 2 lost its user://
+    directory and quit on startup.
+    """
+    missing = []
+    current = path
+    while not current.exists() and current.parent != current:
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir()
+        if os.geteuid() == 0:
+            os.chown(directory, item['uid'], item['gid'])
+
+
 def cmd_import(args):
     bundle = Path(args.bundle).expanduser()
     manifest = verify_bundle(bundle, quiet=True)
@@ -649,7 +669,7 @@ def cmd_import(args):
                 continue
             item = entries[key]
             target = root / key.lstrip('/')
-            target.parent.mkdir(parents=True, exist_ok=True)
+            ensure_parents(target.parent, item)
             if item['type'] == 'symlink':
                 tmp = target.parent / f'.state-{os.getpid()}.lnk'
                 if os.path.lexists(tmp):

@@ -78,6 +78,24 @@ class ContainerStateTest(unittest.TestCase):
         after = sha256(target / str(self.source).lstrip('/') / 'a/b.txt')
         self.assertEqual(before, after)
 
+    def test_restore_hands_created_parents_to_the_entry_owner(self):
+        source_file = self.write('deep/nested/file.txt', 'x\n')
+        bundle = self.export()
+        entry = STATE.load_manifest(bundle)['entries'][str(source_file)]
+        target = self.base / 'restore'
+        target.mkdir()
+        calls = []
+        def fake_chown(path, uid, gid, *args, **kwargs):
+            calls.append((Path(path), uid, gid))
+        with mock.patch.object(STATE.os, 'geteuid', lambda: 0), \
+                mock.patch.object(STATE.os, 'chown', fake_chown):
+            STATE.main(['import', str(bundle), '--root', str(target)])
+        directories = {path for path, uid, gid in calls if path.is_dir()}
+        restored = target / str(source_file).lstrip('/')
+        self.assertIn(restored.parent.parent, directories, calls)
+        self.assertIn(restored.parent, directories, calls)
+        for path, uid, gid in calls:
+            self.assertEqual((uid, gid), (entry['uid'], entry['gid']), path)
     def test_excludes_caches_logs_and_bytecode(self):
         self.write('keep.txt', 'keep\n')
         self.write('.cache/blob.bin', 'cache\n')
