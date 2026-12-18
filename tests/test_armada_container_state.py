@@ -94,6 +94,20 @@ class ContainerStateTest(unittest.TestCase):
         bundle = self.export('--exclude', '*.bin')
         manifest = STATE.load_manifest(bundle)
         self.assertEqual(sorted(manifest['entries']), [str(self.source / 'keep.txt')])
+    def test_workspace_profile_covers_the_builder_repo(self):
+        self.assertIn('/home/{user}/Droidspaces-rootfs-KDE-builder', STATE.PROFILES['workspace'])
+        self.assertIn('workspace', STATE.PART_ORDER)
+        self.assertIn('workspace', STATE.PART_INFO)
+        self.assertIn('workspace', STATE.PROFILES['all'])
+    def test_workspace_repo_keeps_refs_but_drops_git_objects(self):
+        self.write('README.md', 'hi\n')
+        self.write('.git/HEAD', 'ref: refs/heads/main\n')
+        self.write('.git/objects/ab/cdef', 'blob\n')
+        manifest = STATE.load_manifest(self.export())
+        names = sorted(manifest['entries'])
+        self.assertIn(str(self.source / 'README.md'), names)
+        self.assertTrue(any(name.endswith('/.git/HEAD') for name in names), names)
+        self.assertFalse(any('/.git/objects/' in name for name in names), names)
 
     def test_dry_run_does_not_write(self):
         self.write('a.txt', 'data\n')

@@ -1938,3 +1938,20 @@ GUI 提权顺序现为：root → `sudo -n` → `ARMADA_SUDO_PASSWORD` → zenit
 3. 实装到运行中容器（`echo 1234 | sudo -S`）后发现：直接覆盖 pin 文件会把 sync 的 `user_name=armada` 改回上游值，`/home/armada/homebrew` 无 `PluginLoader` → 新 sync 以 **exit 75 失败**。重跑 `configure-armada-decky.py Gold --root /` 后 `user_name=Gold`，服务 `active`、退出码 0，日志正常打印 `system channel unavailable, deferring loader setup`。**所以容器里重装 pin 后必须重跑 decky 适配器**。
 4. 副作用：`systemctl restart armada-decky-sync` 会连带停掉 `plugin_loader.service`（drop-in `Requires=`），重启超时报 `final-sigterm timed out`；`systemctl start plugin_loader` + `daemon-reload` 后恢复 `active`（MainPID 11805），1337 端口返回 403（正常）。
 5. `home_power.py` 新默认已生效（`FileNotFoundError` 分支已消失）。
+
+### 新容器迁移恢复与 workspace 覆盖面（12-18 追加）
+
+用户把整个容器换成了重新编译的新镜像（`Containers/ArmadaOS` 重建于 19:34）。用 `armada-state-pre-migrate-20261218-141105` 恢复：
+
+1. 首次 dry-run：create 982 / replace 186 / unchanged 1059。
+2. 先 `--overwrite keep`（补 982、留 186），再用 `--only` 把 `~/.bashrc`（3457 B，带 armada-container-setup 的 docker 别名块）与 Steam `config.vdf`（22928 B）换回旧版。最终 **unchanged 2043 / replace 184**。
+3. 保留新镜像版本的理由：`/usr/local/src/anland` 源码更新（protocol.h 9795→10751、新增 socket_utils）、FEX/box64 重编（差 48 B）、Decky 插件已是最新（`armada-control` 无 `FileNotFoundError`，即 pin `c80d5832`）、`plugin_loader.service` 仅 LOG_LEVEL 差。
+4. 新容器**首启**时 `plugin_loader` 因 `Requires=armada-decky-sync` 失败（当时 PluginLoader 未恢复 → sync exit 75）；恢复后 `systemctl start plugin_loader` 即 active（PID 10867），`armada-decky-sync` exit 0，1337 返回 403。
+5. Steam 登录回位：`local.vdf` 1194 B（ConnectCache 1 处）、`loginusers.vdf` 222 B，哈希与 manifest 一致。
+
+**发现覆盖缺口**：`~/Droidspaces-rootfs-KDE-builder` 不在任何 part 里，旧容器删除后仓库随之消失；好在 3 个提交已 push 到 origin（`6d8afed`），已在新容器 clone 回原位。因此新增 part：
+
+- `PROFILES['workspace']`：`~/Droidspaces-rootfs-KDE-builder`、`~/-main`、`~/armadaos-freedom`、`~/freedom-control`、`~/armada-compat`（`.git/objects` 由全局排除规则剔除，只带工作树与 refs）
+- `PART_INFO` 加标签「工作区仓库」；`PART_ORDER` 中位于 `user` 之后；`all` 同步包含
+- 实测：`workspace` 183 项 / 3.98 MiB；套件 98→100 项（新增 profile 覆盖与 `.git/objects` 排除两项），`OK (skipped=16)`
+- README part 表新增 `workspace` 行；CLI 已重装进容器（sha256 `c7c6de9c15c24cab` 与仓库一致）

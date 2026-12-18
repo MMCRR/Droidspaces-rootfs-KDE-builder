@@ -114,10 +114,19 @@ PROFILES['keys'] = [
 PROFILES['gamesaves'] = [
     '{steam}/userdata/*/*/remote',
 ]
+# Source checkouts kept in the container home. The global rules drop
+# .git/objects, so this captures working trees and refs rather than history.
+PROFILES['workspace'] = [
+    '/home/{user}/Droidspaces-rootfs-KDE-builder',
+    '/home/{user}/Droidspaces-rootfs-KDE-builder-main',
+    '/home/{user}/armadaos-freedom',
+    '/home/{user}/freedom-control',
+    '/home/{user}/armada-compat',
+]
 # Profiles that carry credentials: the Steam refresh token lives in local.vdf
 # (MachineUserConfigStore/ConnectCache) and loginusers.vdf records auto-login.
 SECRET_PROFILES = {'steam', 'keys'}
-PROFILES['all'] = ['default', 'etc-system', 'dotfiles', 'keys', 'gamesaves', 'steam']
+PROFILES['all'] = ['default', 'etc-system', 'dotfiles', 'keys', 'gamesaves', 'steam', 'workspace']
 
 # Labels for the interactive picker; keep them next to the profile definitions.
 PART_INFO = {
@@ -127,13 +136,14 @@ PART_INFO = {
     'local': ('/usr/local', '自编译工具、FEX/box64、脚本'),
     'systemd': ('systemd drop-in', '服务覆盖片段'),
     'user': ('用户配置', '~/.config 与 ~/.local/share'),
+    'workspace': ('工作区仓库', '构建仓库与上游克隆工作树（不含 git objects）'),
     'dotfiles': ('家目录配置', '.bashrc/.gitconfig/.local/bin/.var'),
     'keys': ('密钥', '~/.ssh、~/.gnupg、~/.mozilla（敏感）'),
     'gamesaves': ('游戏存档', 'Steam 云存档 userdata/*/*/remote'),
     'steam': ('Steam 登录', 'local.vdf 令牌、loginusers.vdf、库清单（敏感）'),
 }
 PART_ORDER = ('decky', 'config', 'etc-system', 'local', 'systemd', 'user',
-              'dotfiles', 'keys', 'gamesaves', 'steam')
+              'workspace', 'dotfiles', 'keys', 'gamesaves', 'steam')
 
 
 class StateError(RuntimeError):

@@ -20,6 +20,7 @@ and restores it into a fresh container.
 | `local` | `/usr/local` |
 | `systemd` | `/etc/systemd/system/*.d`, `/usr/lib/systemd/system/*.d`, `/etc/systemd/user`, `~/.config/systemd/user` |
 | `user` | `~/.config`, `~/.local/share` |
+| `workspace` | Source checkouts under the home directory: `~/Droidspaces-rootfs-KDE-builder` (and its `-main` clone), `~/armadaos-freedom`, `~/freedom-control`, `~/armada-compat`; `.git/objects` stays excluded, so working trees and refs travel but object history does not |
 | `etc-system` | `/etc/xdg`, `/etc/environment.d`, `/etc/udev/rules.d`, `/etc/sysctl.d`, `/etc/security/limits.d`, `/etc/modprobe.d`, `/etc/systemd/system`, `/etc/pipewire`, `/etc/wireplumber`, `/etc/dconf` |
 | `dotfiles` | `~/.bashrc`, `~/.bash_profile`, `~/.bash_logout`, `~/.profile`, `~/.gitconfig`, `~/.local/bin`, `~/.var` |
 | `keys` | `~/.ssh`, `~/.gnupg`, `~/.mozilla` (credentials; off by default) |
