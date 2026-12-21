@@ -1417,6 +1417,28 @@ EOF_KWALLET
 # producer environment and a session bus. The substitution is exact-match and
 # fails the build if upstream changes the line, which is preferable to shipping
 # a session that silently starts without the Anland backend.
+# Wake the Anland game session when the Android consumer re-attaches but the
+# compositor stays frozen (Is Paused with Total Presents Completed stuck).
+COPY scripts/armada/anland/armada-anland-wake.py /usr/local/bin/armada-anland-wake
+COPY <<'EOF_ANLANDWAKE' /etc/systemd/user/armada-anland-wake.service
+[Unit]
+Description=Wake the Anland game session after the consumer re-attaches
+PartOf=gamescope-session-plus@steam.service
+After=gamescope-session-plus@steam.service
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/armada-anland-wake
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
+EOF_ANLANDWAKE
+RUN chmod 0755 /usr/local/bin/armada-anland-wake && \
+    python3 -m py_compile /usr/local/bin/armada-anland-wake && \
+    rm -rf /usr/local/bin/__pycache__ && \
+    install -d -m 0755 /etc/systemd/user/default.target.wants && \
+    ln -sf ../armada-anland-wake.service \
+        /etc/systemd/user/default.target.wants/armada-anland-wake.service
 COPY scripts/armada/anland/patch-armada-plasma-session.py /tmp/patch-armada-plasma-session.py
 RUN python3 /tmp/patch-armada-plasma-session.py \
         /usr/libexec/armada/armada-plasma-session && \

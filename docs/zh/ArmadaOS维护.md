@@ -2017,3 +2017,32 @@ armada-container-action: command failed: 5
 **新增测试** `tests/test_armada_desktop_session.py`（5 项）：stop 循环不得再出现 `timeout=25, check=True`、5 个 unit 仍在、失败判定仍在、heredoc 可编译、ostree 循环不含 ostree-libs、构建断言在位。套件 110 → 115。
 
 **备注**：`/var/lib/sddm` 与 `/etc/sddm.conf.d` 不在备份 part 内；容器启动时 `container-boot-mode` 按 `/home/Gold/.config/armada/container-session.json` 的 `default_login_mode`（默认 `game`）重写 `zz-holo-autologin.conf`。mobile 会话本次未实测。
+
+### Anland 假休眠：consumer 重连后自动唤醒（12-21 追加）
+
+用户报「gamescope 大屏幕模式假休眠、黑屏但 MangoHud 还在」。实测数据：
+
+- `gamescopectl backend_info` 报 `Is Paused: true`，`Total Presents Completed` 停在 5666 不再增长；
+- 日志里会话停在 `Anland: fallback waiting for consumer, bootstrap output 1280x720 @ 0 mHz`；
+- `/proc/net/unix` 里 anland socket 仍是 `03`（connected），但 consumer 不再拉帧；
+- `gamescopectl screenshot` 什么也不产出（不呈现就没有帧可截）。
+
+会话自身进程（gamescope / steam / plasmashell）都在，是 anland 后端等 consumer；Android 侧 consumer 一回来就会打 `Anland: session reconnected` 并 `imported 4 consumer buffers`，帧继续。
+
+**新增 `armada-anland-wake`**（`scripts/armada/anland/armada-anland-wake.py` → `/usr/local/bin/armada-anland-wake`，用户级 unit `armada-anland-wake.service`，`PartOf=gamescope-session-plus@steam.service`，`default.target.wants` 里已 enable）：
+
+- 每 5 s 读 `gamescopectl backend_info`（注意：它把输出写在 **stderr**，脚本把 stdout+stderr 合并解析）；
+- 用 `/proc/net/unix` 里 anland socket 的 inode 变化判定「consumer 重新接上」；
+- 规则（`decide()` 纯函数，可单测）：
+  - 帧数在动 → 健康，清状态；
+  - `Is Paused: false` 或没有 consumer → 无事可做；
+  - 暂停 + 无重连 → 只等（手机息屏时不会乱重启）；
+  - **重连后 12 s 内帧仍不动 → 重启 `gamescope-session-plus@steam.service`**，同一轮 180 s 内不重复重启；
+- `--once` 只打印当前状态（`presents=N paused=... consumer=inode`），排障用。
+
+**测试** `tests/test_armada_anland_wake.py`（9 项）：状态机 7 项（健康/未暂停/无 consumer/仅等/重连后唤醒/重连后恢复不唤醒/冷却期）+ Dockerfile 接线 2 项。套件 115 → 124。
+
+**已知边界**：
+- 手机息屏期间 consumer 不掉、帧不动，看门狗按设计不会重启会话；
+- 若会话停在「fallback waiting for consumer」且始终没人接，看门狗也无能为力（没有 consumer 就没有可唤醒的对象），只能靠 Android 侧打开显示；
+- 重连后自动重启会话会连带重启 Steam（约 20–30 s），这是目前唯一能强制重新握手的手段。
