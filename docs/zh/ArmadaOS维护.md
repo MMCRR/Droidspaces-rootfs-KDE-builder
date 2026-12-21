@@ -1980,3 +1980,40 @@ GUI 提权顺序现为：root → `sudo -n` → `ARMADA_SUDO_PASSWORD` → zenit
 - **工具修复**：新增 `ensure_parents()`——逐级 `mkdir()` 后按条目 `uid/gid` `chown`（仅 root）；`cmd_import` 用它替掉 `mkdir(parents=True)`。新增回归测试 1 项（mock `geteuid`/`chown` 断言新建父目录属主），套件 109 → **110，OK (skipped=16)**。
 - **验证**：手动 `box64-run waitforexitandrun -- ./SlayTheSpire2 --rendering-driver vulkan` 已过 `user://logs`，进入显示阶段（终端无 DISPLAY 属环境限制）。CLI 已重装进容器（sha256 `c502747983fa648f`）。
 - 旁注：Steam 日志 21:44 的 `steamapps is not writable` / `Access Denied` 发生在同一窗口期（目录属主不对），同日 21:47 后已自行恢复；同一个根因。
+
+### 桌面模式进不去：两处独立故障（12-21 追加）
+
+用户报「进不去桌面模式」。切换动作本身发生了（`container-action` 打印 `Selected armada-plasma.desktop`），但 SDDM 重启后又回 `gamescope-session-plus steam`。查出两个独立问题，均已修。
+
+**1）`container-action` 判失败太严，整个切换被回滚**
+
+`/usr/libexec/armada/container-action`（内联在 `ArmadaOS.Dockerfile`）停用户级 unit 时写的是
+`user_systemctl('stop', 'plasma-workspace-wayland.target', …, 'plasma-plasmashell.service', timeout=25, check=True)`。
+`systemctl --user stop` 只要有一个 unit 未加载就返回 5，而这正是常态（游戏会话里没有 plasma 的 unit，桌面会话里没有 gamescope 的 unit）。`check=True` 抛异常 → `except` 分支把 `Session=` 回滚成游戏会话并重启 SDDM。现场实测：
+
+```
+Failed to stop plasma-workspace-wayland.target: Unit … not loaded.
+armada-container-action: command failed: 5
+```
+
+修复：改成逐个 stop（`check` 默认 False），只有「stop 返回非 0 且该 unit 仍 active」才报错。
+
+**2）镜像里 `plasma-workspace` / `plasma-desktop` 被 dnf 级联删掉**
+
+切换修好后 SDDM 能起 `armada-plasma-session standalone`，但会话秒退：
+`dbus-run-session: failed to exec '/usr/bin/startplasma-wayland': No such file or directory`。`rpm -q plasma-workspace` 未安装。`dnf history` 定位到构建里的 `dnf -y remove --no-autoremove ostree-libs`（事务 42）级联删了 13 个包：bazaar、flatpak、flatpak-libs、krunner-bazaar、ostree、ostree-libs、plasma-desktop、plasma-lookandfeel-fedora、plasma-lookandfeel-fedora-mobile、plasma-mobile、plasma-workspace、plasma-workspace-libs、rpm-ostree-libs。链条：plasma-desktop → krunner-bazaar → flatpak → flatpak-libs → ostree-libs。
+
+想重装又被 `xdg-desktop-portal*` 的 exclude 拦住（`plasma-workspace` 硬依赖 `xdg-desktop-portal-kde`）。
+
+现场修复（容器内，已确认桌面模式可进入）：
+- `dnf -y install --setopt=excludepkgs= --setopt=exclude= --setopt=install_weak_deps=False plasma-workspace plasma-desktop`（9 包 / 39 MiB，会带 3 个 portal 包）
+- 按设计再 `rpm -e --nodeps` 掉 3 个 `xdg-desktop-portal*`
+- `dnf -y install plasma-mobile plasma-lookandfeel-fedora-mobile`（恢复 mobile 会话 `startplasmamobile`）
+
+仓库侧修复（`ArmadaOS.Dockerfile`）：
+- 删除循环收窄为 `for pkg in bootc rpm-ostree bootupd`，不再删 `ostree-libs` / `ostree`（只有 bootc 依赖它们，真正弄坏 dnf 的是 bootc/rpm-ostree）
+- 循环后加断言 `test -x /usr/bin/startplasma-wayland;` 与 `test -x /usr/bin/plasmashell;`，以后再被级联删就直接构建失败
+
+**新增测试** `tests/test_armada_desktop_session.py`（5 项）：stop 循环不得再出现 `timeout=25, check=True`、5 个 unit 仍在、失败判定仍在、heredoc 可编译、ostree 循环不含 ostree-libs、构建断言在位。套件 110 → 115。
+
+**备注**：`/var/lib/sddm` 与 `/etc/sddm.conf.d` 不在备份 part 内；容器启动时 `container-boot-mode` 按 `/home/Gold/.config/armada/container-session.json` 的 `default_login_mode`（默认 `game`）重写 `zz-holo-autologin.conf`。mobile 会话本次未实测。

@@ -133,13 +133,20 @@ RUN set -eux; \
 # leaving it enabled makes `dnf` inside the container fail confusingly. rpmostree
 # and bootc are removed; dnf/rpm keep working as normal Fedora tooling.
 # Removing ostree can pull in leftovers that own ostree paths.
+# Only the deployment tools go: removing ostree-libs cascades, because
+# flatpak-libs requires it, flatpak pulls krunner-bazaar and plasma-desktop
+# depends on that, so a whole dnf transaction once took plasma-workspace,
+# plasma-desktop and plasma-mobile with it and left the image with the
+# gamescope session only (no /usr/bin/startplasma-wayland at all).
 RUN set -eux; \
-    for pkg in bootc rpm-ostree bootupd ostree-libs ostree; do \
+    for pkg in bootc rpm-ostree bootupd; do \
         if rpm -q "$pkg" >/dev/null 2>&1; then \
             dnf -y remove --no-autoremove "$pkg" || true; \
         fi; \
     done; \
     rm -rf /usr/lib/ostree /usr/lib/bootupd /etc/ostree /var/lib/rpm-ostree; \
+    test -x /usr/bin/startplasma-wayland; \
+    test -x /usr/bin/plasmashell; \
     dnf clean all; \
     rm -rf /var/cache/dnf/* /var/cache/rpm-ostree/*
 
@@ -792,14 +799,20 @@ def main():
         try:
             run(['/usr/bin/systemctl', 'stop', 'sddm.service'], timeout=25)
             user_systemctl('stop', 'armada-steam-desktop.service', timeout=15)
-            user_systemctl(
-                'stop',
-                'plasma-workspace-wayland.target',
-                'graphical-session.target',
-                'gamescope-session-plus@steam.service',
-                'plasma-kwin_wayland.service',
-                'plasma-plasmashell.service',
-                timeout=25, check=True)
+            # systemctl stop exits 5 as soon as one of the units is not
+            # loaded, and that is the normal case for the other mode: the
+            # game session has no plasma user units, the plasma session has
+            # no gamescope unit. Stop them one at a time and only fail when a
+            # unit that is really there refuses to go away.
+            for unit in (
+                    'plasma-workspace-wayland.target',
+                    'graphical-session.target',
+                    'gamescope-session-plus@steam.service',
+                    'plasma-kwin_wayland.service',
+                    'plasma-plasmashell.service'):
+                if (user_systemctl('stop', unit, timeout=25) and
+                        user_systemctl('is-active', '--quiet', unit) == 0):
+                    raise RuntimeError('could not stop ' + unit)
             stop_leftover_steam()
             user_systemctl(
                 'unset-environment',
