@@ -2101,3 +2101,41 @@ Android Anland app       ──consumer hello──┘   （监听 /data/local/D
 - 未重建 RootFS／Podman 镜像，未部署新镜像；新 bundle 未装入运行中的容器。
 - 上游 `armada-game-launch` 的 AppImage 新路径（`armada-image-launch` 助手）未在真实游戏启动中验收。
 - 16 项 root-only 测试未在非 root 环境下复跑（同前）。
+
+## 2026-12-24 构建脚本整链测验（隔离根回放）
+
+### 做了什么
+对 `scripts/armada/` 下参与 ArmadaOS 容器构建的脚本做了一轮完整测验，不重建镜像、不动运行中的容器。证据目录：`~/.cache/armada-script-check-20261224/`。
+
+### 静态检查
+- `scripts/armada/` 全量：17 个 Python `py_compile`、21 个 shell `bash -n`，0 失败（另有 44 个非脚本文件）。
+- `ArmadaOS.Dockerfile` 内联 heredoc 40 块（37 shell + 3 Python）提取后全部 `bash -n` / `py_compile` 通过。
+- 9 个带 CLI 的脚本 `--help` 均 rc=0（`armada-container-perf.py`、`verify-anland-kwin.py` 不提供 `--help`，属预期）。
+
+### 整链回放（1976 个文件的隔离根）
+从运行中的容器复制 `/usr/lib/armada`、`/usr/libexec/armada`、`/usr/share/armada`、`/usr/share/decky-plugins`、`/usr/lib/decky-loader`、`/usr/share/decky-loader`、`/usr/share/gamescope-session-plus`、`/usr/share/plasma`、`/usr/share/kde-settings`、`/usr/lib/tmpfiles.d`，装入三套 pinned bundle，并把 `armada-plasma-session` 换回上游 `0cc62f14` 原文（保证“首次应用”而非“已打过补丁”），然后按 Dockerfile 顺序跑完 10 个适配器：
+
+| 脚本 | rc |
+| --- | --- |
+| `port-fex-to-box64.py` | 0 |
+| `patch-armada-plasma-session.py` | 0 |
+| `patch-armada-remove-bazaar-pin.py` | 0 |
+| `patch-armada-gamescope-startup.py` | 0 |
+| `patch-armada-container-desktop-mode.py` | 0 |
+| `patch-armada-turnip-selection.py` | 0 |
+| `patch-armada-session-socket.py` | 0 |
+| `configure-armada-decky.py` | 0 |
+| `configure-armada-splash.py` | 0 |
+| `configure-sts2-stability.py` | 0 |
+
+- 全链再跑一遍：10 个脚本 rc=0，整棵回放树 sha256 **完全不变**（幂等）。
+- 与运行中容器比对：`armada-control`、`launch-steam`、`game-tweaks.json`、`tweaks.py`、`gamescope-session-plus`、`armada-pins.js`、`fex-profiles.json` **字节一致**；差异的 3 个（`armada-game-launch`、`armada-decky-sync`、`armada-plasma-session`）正是上游 `0cc62f14` 相对旧 pin 改过的文件，符合预期。
+- `verify-anland-kwin.py --explain` rc=0（`AnlandBackend present`）；`armada-anland-wake.py --once` 正常输出 `presents=… paused=…`；`armada-container-state.py --version` 输出 `1.0`。
+
+### 踩到的一个回放坑（非脚本 bug）
+`configure-armada-splash.py` 首次回放报 `FileNotFoundError`，原因是回放根没有 `/usr/lib/tmpfiles.d/armada-run.conf`（漏拷了 `usr/lib/tmpfiles.d`），补拷后 rc=0。
+
+### 新增回归测试
+`tests/test_armada_pinned_pipeline.py`（2 项）：只用仓库内三套 bundle 在临时根回放 `port-fex-to-box64.py` + `patch-armada-turnip-selection.py` + `patch-armada-session-socket.py` + `patch-armada-container-desktop-mode.py`，断言 rc=0、产物 `ast.parse`/`json.loads` 通过、二次回放全树不变。这样下次 pin 刷新如果上游改坏精确锚点，不用等镜像构建就能发现。
+
+全套测试：`python3 -m unittest discover -s tests` → **131 项 OK（skipped=16）**。
