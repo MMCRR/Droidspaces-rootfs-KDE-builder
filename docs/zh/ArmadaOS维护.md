@@ -2046,3 +2046,35 @@ armada-container-action: command failed: 5
 - 手机息屏期间 consumer 不掉、帧不动，看门狗按设计不会重启会话；
 - 若会话停在「fallback waiting for consumer」且始终没人接，看门狗也无能为力（没有 consumer 就没有可唤醒的对象），只能靠 Android 侧打开显示；
 - 重连后自动重启会话会连带重启 Steam（约 20–30 s），这是目前唯一能强制重新握手的手段。
+
+### Droidspaces 运行模型与 Anland broker（读 Droidspaces-OSS 后的结论，12-24 追加）
+
+`~/Droidspaces-OSS` 是容器技术的源码（静态单二进制，约 450 KB，无虚拟机无模拟）：每个容器自己跑 init 作 PID 1，用 `unshare(CLONE_NEWNS)` + `pivot_root` 切 rootfs，命名空间按需开（`CLONE_NEWNS`/`CLONE_NEWPID`/`CLONE_NEWNET`，非特权模式另加 `CLONE_NEWUSER`）。目录分工：`src/container/`（start/stop/exec/restart/recovery）、`src/net/`（NAT/gateway/macvlan）、`src/dev/`、`src/android/`。
+
+**Anland 链路（`src/android/anland/`）**
+
+```
+容器内 gamescope/kwin   ──producer hello──┐
+                                        ├─ 宿主 droidspaces broker（display_daemon.c，epoll）
+Android Anland app       ──consumer hello──┘   （监听 /data/local/Droidspaces/Net/anland-<hash>.sock）
+```
+
+- broker 由 `ds_anland_daemon_start()` 起，socket 再经 `ds_bind_mount_socket()` 绑到容器内 `/run/display.sock`；每个容器一个 broker，记录在 `Pids/<name>.asock`。
+- 协议只有 5 个消息：`CONSUMER_HELLO(1)`、`PRODUCER_HELLO(2)`、`SCREEN_INFO(7)`、`PICKUP_FDS(9)`、`FDS_READY(10)`。consumer hello 带 5 个 fd，broker 存下来（`deposit`），等 producer 来了或 `PICKUP_FDS` 时 `sendmsg` 转交。
+- 权限：consumer 要求 `peer_is_root`，producer 要求 `peer_in_container`。
+- consumer 掉线时 `drop_client()` 会清掉 deposit（注释原话：“a producer must never get it”）。
+
+**结论：容器内看到的“connected anland socket”是 producer（合成器）的连接，不是 consumer。** 之前看门狗把它的 inode 变化当作「consumer 重连」是错的；正确信号是 producer 自己打的 `Anland: session reconnected`（broker 把 consumer fd 交付之后才出现）。已改成流式 `journalctl -b -f -o cat _SYSTEMD_USER_UNIT=gamescope-session-plus@steam.service` 计数。
+
+**排障入口（都在宿主，容器里看不到）**
+
+| 路径 | 内容 |
+|---|---|
+| `/data/local/Droidspaces/Logs/<容器>/anland` | broker 日志：`consumer connected` / `consumer disconnected` / `producer connected` / `producer disconnected` / `fds delivered to producer` |
+| `/data/local/Droidspaces/Logs/droidspacesd.log` | 守护进程与 enter/exec 记录 |
+| `/data/local/Droidspaces/Net/anland-<hash>.sock` | 每容器 broker socket |
+| `/data/local/Droidspaces/Pids/<name>.asock` | 该容器 socket 路径记录 |
+
+**容器内的一个坑**：容器里 `journalctl --user` 不可用（`No journal files were found`），用户级 unit 的日志都在系统日志里，要按 `_SYSTEMD_USER_UNIT=<unit>` 过滤。
+
+**文档修正**：`docs/zh/桌面与Anland.md` 与 `docs/en/desktop-and-anland.md` 原来写着要刷 `virtual-drm-daemon`、装 `app-debug.apk`、手动 bind mount `/data/local/tmp/display_daemon.sock`、开特权模式 + `nocaps`/`noseccomp`——那是 Droidspaces 7.6 之前的老做法。现改为：装 `anland-v5.apk`（5.x）、容器里开 GPU Access + Anland Display、关 Termux:X11/PulseAudio、Plasma 开 Allow Sandboxing，无需特权选项。

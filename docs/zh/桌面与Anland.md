@@ -32,18 +32,16 @@ startplasma-x11
 
 Anland Wayland 支持 Debian 13、Ubuntu 26、Fedora 43/44/45 和 Arch。Fedora 45 与 Arch 的 KDE 仅使用 Anland Wayland；KDE 使用 patched KWin/Xwayland，GNOME 使用 patched Mutter。GNOME 在这些发行版上安装完整桌面和基础应用。Niri、Hyprland、Mango、Denial 提供轻量会话、终端、XDG portal、音频和字体，用户可自行添加桌面应用。它们的 ARM64 包由 [`droidspaces-package`](https://github.com/Goldzxcbug/droidspaces-package) 发布，RootFS 构建时从对应 Release 安装。
 
-在 Android 设备上完成以下准备：
+Droidspaces 7.6 及以后的版本自带 Anland broker，不需要再刷 `virtual-drm-daemon`、手动绑定 socket 或打开特权选项。在 Android 设备上完成以下准备：
 
-1. 从 [Anland Releases](https://github.com/superturtlee/anland/releases) 下载并安装设备对应的 `virtual-drm-daemon.zip`，按该项目说明刷入并重启设备。
-2. 从同一 Release 下载并安装 `app-debug.apk`。
-3. 在 Droidspaces 容器设置中开启硬件访问。
-4. 为容器启用特权模式，并开启 `nocaps`、`noseccomp`。
-5. 按设备策略配置 SELinux；可启用宽容模式，或只允许 Anland 显示服务访问所需的 socket。
-6. 在高级选项中添加绑定挂载：
+1. 从 [Anland Releases](https://github.com/superturtlee/anland/releases) 安装 5.x 的 `anland-v5.apk`（6.x 与 Droidspaces 不兼容）并授予 root。
+2. 在 Droidspaces 容器设置里打开 **GPU Access**，关闭 **Configure Termux:X11**，再打开 **Anland Display**。
+3. 建议关闭 **Configure PulseAudio**（Anland 有自己的音频通路），并为 KDE Plasma 打开 **Allow Sandboxing**。
+4. 不需要特权模式、`nocaps`、`noseccomp`，也不需要 `--x11`。
 
-   ```text
-   /data/local/tmp/display_daemon.sock -> /run/display.sock
-   ```
+启动容器后，容器卡片上的 **Anland** 按钮或容器详情里的 **Launch** 会在 Anland app 里打开桌面。桌面在容器内的合成器起来之后出现。
+
+`/run/display.sock` 由 Droidspaces 自动创建：宿主在 `<workspace>/Net/anland-<hash>.sock` 上跑一个 broker，把它 bind mount 进容器的 `/run/display.sock`。容器内的合成器是 producer，Anland app 是 consumer，broker 只转交双方握手和 buffer fd（源码见 `Droidspaces-OSS/src/android/anland/display_daemon.c`）。
 
 启动容器并以普通用户登录。KDE 可手动运行 `startplasma-wayland`；KDE Mobile 使用 `startplasmamobile`；GNOME 使用 `gnome-session --session=gnome`。
 

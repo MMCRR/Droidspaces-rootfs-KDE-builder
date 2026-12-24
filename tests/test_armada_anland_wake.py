@@ -12,47 +12,73 @@ wake = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wake)
 
 
+def primed(reconnects=0, presents=10):
+    """State after the first observation (which only sets the baseline)."""
+    state = {}
+    wake.decide(state, 0.0, presents, False, reconnects)
+    return state
+
+
 class DecideTests(unittest.TestCase):
+    def test_first_observation_only_sets_the_baseline(self):
+        state = {}
+        self.assertEqual(wake.decide(state, 100.0, 10, True, 3), 'idle')
+        self.assertEqual(state['reconnects'], 3)
+
     def test_advancing_presents_is_healthy(self):
-        state = {'presents': 10, 'inode': '7'}
-        self.assertEqual(wake.decide(state, 100.0, 11, True, '7'), 'idle')
-        self.assertIsNone(state['reconnect'])
+        state = primed()
+        self.assertEqual(wake.decide(state, 100.0, 11, True, 0), 'idle')
 
     def test_unpaused_session_needs_no_wake(self):
-        state = {'presents': 10, 'inode': '7'}
-        self.assertEqual(wake.decide(state, 100.0, 10, False, '7'), 'idle')
-
-    def test_missing_consumer_means_nothing_to_wake(self):
-        state = {'presents': 10, 'inode': '7'}
-        self.assertEqual(wake.decide(state, 100.0, 10, True, None), 'idle')
+        state = primed()
+        self.assertEqual(wake.decide(state, 100.0, 10, False, 0), 'idle')
 
     def test_frozen_without_reconnect_only_waits(self):
-        state = {'presents': 10, 'inode': '7'}
-        for now in (100.0, 120.0, 200.0):
-            self.assertEqual(wake.decide(state, now, 10, True, '7'), 'wait')
-
-    def test_session_that_never_presented_is_not_restarted(self):
-        state = {'presents': 0, 'inode': '8'}
-        self.assertEqual(wake.decide(state, 100.0, 0, True, '9'), 'wait')
-        self.assertEqual(wake.decide(state, 130.0, 0, True, '9'), 'wait')
+        state = primed()
+        for now in (100.0, 130.0, 400.0):
+            self.assertEqual(wake.decide(state, now, 10, True, 0), 'wait')
 
     def test_reconnect_then_frozen_wakes_after_grace(self):
-        state = {'presents': 10, 'inode': '7', 'presented': True}
-        self.assertEqual(wake.decide(state, 100.0, 10, True, '8'), 'wait')
-        self.assertEqual(wake.decide(state, 105.0, 10, True, '8'), 'wait')
-        self.assertEqual(wake.decide(state, 120.0, 10, True, '8'), 'wake')
+        state = primed()
+        self.assertEqual(wake.decide(state, 100.0, 10, True, 1), 'wait')
+        self.assertEqual(wake.decide(state, 105.0, 10, True, 1), 'wait')
+        self.assertEqual(wake.decide(state, 120.0, 10, True, 1), 'wake')
 
     def test_reconnect_that_resumes_presentation_does_not_wake(self):
-        state = {'presents': 10, 'inode': '7'}
-        wake.decide(state, 100.0, 10, True, '8')
-        self.assertEqual(wake.decide(state, 120.0, 40, True, '8'), 'idle')
+        state = primed()
+        wake.decide(state, 100.0, 10, True, 1)
+        self.assertEqual(wake.decide(state, 120.0, 40, True, 1), 'idle')
+
+    def test_session_that_never_presented_is_not_restarted(self):
+        state = primed(presents=0)
+        self.assertEqual(wake.decide(state, 100.0, 0, True, 1), 'wait')
+        self.assertEqual(wake.decide(state, 130.0, 0, True, 1), 'wait')
 
     def test_cooldown_blocks_a_second_restart(self):
-        state = {'presents': 10, 'inode': '7'}
-        wake.decide(state, 100.0, 10, True, '8')
-        self.assertEqual(wake.decide(state, 120.0, 10, True, '8'), 'wake')
-        self.assertEqual(wake.decide(state, 130.0, 10, True, '9'), 'wait')
-        self.assertEqual(wake.decide(state, 150.0, 10, True, '9'), 'wait')
+        state = primed()
+        wake.decide(state, 100.0, 10, True, 1)
+        self.assertEqual(wake.decide(state, 120.0, 10, True, 1), 'wake')
+        self.assertEqual(wake.decide(state, 130.0, 10, True, 2), 'wait')
+        self.assertEqual(wake.decide(state, 150.0, 10, True, 2), 'wait')
+
+
+class SignalTests(unittest.TestCase):
+    def test_watchdog_uses_the_producer_reconnect_line(self):
+        self.assertEqual(wake.RECONNECT, 'Anland: session reconnected')
+        source = SCRIPT.read_text(encoding='utf-8')
+        # The broker socket inode is the producer connection, not the consumer.
+        self.assertNotIn('/proc/net/unix', source)
+
+    def test_journal_filter_matches_the_container_layout(self):
+        # journalctl --user has no files here; the session logs are in the
+        # system journal tagged with _SYSTEMD_USER_UNIT.
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn("'_SYSTEMD_USER_UNIT=' + SERVICE", source)
+        self.assertNotIn("'--user', '-b'", source)
+
+    def test_gamescopectl_output_is_read_from_stderr(self):
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn('proc.stdout + proc.stderr', source)
 
 
 class WiringTests(unittest.TestCase):

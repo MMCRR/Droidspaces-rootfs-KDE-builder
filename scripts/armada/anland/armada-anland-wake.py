@@ -1,25 +1,33 @@
 #!/usr/bin/python3
-"""Wake the Anland game session after the Android consumer re-attaches.
+"""Wake the Anland game session when the consumer returns but frames stay frozen.
 
-The Anland backend in gamescope opens a public session and waits for the
-Android display consumer. When the consumer goes away (screen off, app in the
-background) gamescope stops presenting: ``Is Paused: true`` and
-``Total Presents Completed`` stops moving. Presentation resumes when the
-consumer re-attaches, but when the re-attach lands and frames stay frozen the
-session is left as a black screen with a frozen MangoHud row.
+How Anland works (Droidspaces src/android/anland/display_daemon.c): a broker
+daemon on the Android side listens on a per-container socket that is bind
+mounted into the container as /run/display.sock. The compositor inside the
+container connects as the *producer*, the Anland app connects as the
+*consumer* and hands over its buffer fds, and the broker relays that handshake.
 
-This daemon watches that transition. It does nothing while no consumer is
-attached (nothing to wake) and it never restarts the session more than once
-per COOLDOWN seconds.
+With no consumer there are no fds to render into, so gamescope stops
+presenting (``Is Paused: true`` and ``Total Presents Completed`` frozen, the
+phone keeps the last frame). When the consumer comes back the broker delivers
+the fds again and the producer logs ``Anland: session reconnected``.
+
+This daemon counts those reconnect lines from the session journal and, if the
+present counter is still frozen GRACE seconds after a reconnect, restarts the
+gamescope session so the handshake starts over. A session that never presented
+is never touched (there is nothing to wake), and a restart is rate limited to
+one per COOLDOWN seconds.
 """
 import argparse
 import re
 import subprocess
 import sys
+import threading
 import time
 
 GAMESCOPECTL = '/usr/bin/gamescopectl'
 SERVICE = 'gamescope-session-plus@steam.service'
+RECONNECT = 'Anland: session reconnected'
 TICK = 5.0
 GRACE = 12.0
 COOLDOWN = 180.0
@@ -48,54 +56,64 @@ def backend_info():
     return int(presents.group(1)), paused.group(1) == 'true'
 
 
-def consumer_inode(path='/proc/net/unix'):
-    """Inode of the connected Anland consumer socket, or None."""
-    try:
-        with open(path, encoding='utf-8', errors='replace') as handle:
-            lines = handle.readlines()
-    except OSError:
-        return None
-    for line in lines:
-        fields = line.split()
-        if len(fields) < 8 or 'anland-' not in fields[7]:
-            continue
-        if fields[5] == '03':          # SS_CONNECTED
-            return fields[6]
-    return None
+class JournalWatcher(threading.Thread):
+    """Count ``Anland: session reconnected`` lines as they appear."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.count = 0
+
+    def run(self):
+        while True:
+            try:
+                # The container has no per-user journal: the session logs land
+                # in the system journal with _SYSTEMD_USER_UNIT set.
+                proc = subprocess.Popen(
+                    ['/usr/bin/journalctl', '-b', '-n', '0', '-f', '-o', 'cat',
+                     '_SYSTEMD_USER_UNIT=' + SERVICE],
+                    stdout=subprocess.PIPE, text=True, errors='replace')
+            except OSError:
+                time.sleep(TICK)
+                continue
+            for line in proc.stdout:
+                if RECONNECT in line:
+                    self.count += 1
+            time.sleep(TICK)
 
 
-def decide(state, now, presents, paused, inode):
+def decide(state, now, presents, paused, reconnects):
     """Advance the watchdog state and return 'idle', 'wait' or 'wake'."""
-    if 'inode' not in state:
-        state['inode'] = inode
+    if 'reconnects' not in state:
+        # First observation: record the baseline, never act on it.
+        state['reconnects'] = reconnects
+        state['presents'] = presents
+        if presents > 0:
+            state['presented'] = True
+        return 'idle'
     if presents > 0:
         state['presented'] = True
     if state.get('presents') != presents:
         state['presents'] = presents
-        state['reconnect'] = None
         return 'idle'
-    if not paused or inode is None:
-        state['reconnect'] = None
+    if not paused:
         return 'idle'
-    if inode != state.get('inode'):
-        state['reconnect'] = now
-        state['inode'] = inode
-    reconnect = state.get('reconnect')
-    if reconnect is None or now - reconnect < GRACE:
+    if reconnects != state['reconnects']:
+        state['reconnects'] = reconnects
+        state['reconnect_at'] = now
+    at = state.get('reconnect_at')
+    if at is None or now - at < GRACE:
         return 'wait'
-    # A session that never presented is only waiting for its first consumer;
-    # restarting it would not give it one.
     if not state.get('presented'):
         return 'wait'
     if now - state.get('woke', -COOLDOWN) < COOLDOWN:
         return 'wait'
     state['woke'] = now
-    state['reconnect'] = None
+    state['reconnect_at'] = None
     return 'wake'
 
 
 def wake():
-    log('presentation frozen after the consumer re-attached; restarting %s' % SERVICE)
+    log('presentation frozen after a consumer reconnect; restarting %s' % SERVICE)
     result = subprocess.run(['/usr/bin/systemctl', '--user', 'restart', SERVICE],
                             capture_output=True, text=True, timeout=120)
     if result.returncode:
@@ -109,19 +127,20 @@ def once():
         log('gamescope backend not reachable; nothing to do')
         return 0
     presents, paused = info
-    inode = consumer_inode()
-    state = {'presents': presents, 'inode': inode}
-    log('presents=%d paused=%s consumer=%s' % (presents, paused, inode or 'none'))
+    log('presents=%d paused=%s' % (presents, paused))
     return 0
 
 
 def watch():
+    watcher = JournalWatcher()
+    watcher.start()
     state = {}
     while True:
         info = backend_info()
         if info is not None:
             presents, paused = info
-            verdict = decide(state, time.monotonic(), presents, paused, consumer_inode())
+            verdict = decide(state, time.monotonic(), presents, paused,
+                             watcher.count)
             if verdict == 'wake':
                 wake()
         time.sleep(TICK)

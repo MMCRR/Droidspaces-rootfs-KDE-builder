@@ -32,20 +32,33 @@ startplasma-x11
 
 Anland Wayland supports Debian 13, Ubuntu 26, Fedora 43/44/45, and Arch. KDE on Fedora 45 and Arch uses Anland Wayland. KDE uses patched KWin/Xwayland; GNOME uses patched Mutter and installs a full desktop with common applications. Niri, Hyprland, Mango, and Denial include a lightweight session, terminal, XDG portal, audio, and fonts for users to extend. Their ARM64 packages are published by [`droidspaces-package`](https://github.com/Goldzxcbug/droidspaces-package) and installed from the matching Release during RootFS creation.
 
-Prepare the Android device:
+Droidspaces 7.6 and later ship the Anland broker, so there is no
+`virtual-drm-daemon` to flash, no socket to bind mount and no privileged option
+to turn on. Prepare the Android device:
 
-1. Download the device-matching `virtual-drm-daemon.zip` from [Anland Releases](https://github.com/superturtlee/anland/releases), install it as documented by that project, and reboot.
-2. Download and install `app-debug.apk` from the same Release.
-3. Enable hardware access in the Droidspaces container settings.
-4. Use privileged mode and enable `nocaps` and `noseccomp`.
-5. Configure SELinux for the device: use permissive mode or allow the Anland display service to access the required socket.
-6. Add this bind mount in the advanced options:
+1. Install `anland-v5.apk` (5.x; 6.x does not work with Droidspaces) from
+   [Anland Releases](https://github.com/superturtlee/anland/releases) and grant
+   it root.
+2. In the Droidspaces container settings enable **GPU Access**, turn off
+   **Configure Termux:X11**, then enable **Anland Display**.
+3. Leave **Configure PulseAudio** off (Anland has its own audio path), and turn
+   on **Allow Sandboxing** for KDE Plasma.
+4. Privileged mode, `nocaps` and `noseccomp` are not needed, and neither is
+   `--x11`.
 
-   ```text
-   /data/local/tmp/display_daemon.sock -> /run/display.sock
-   ```
+Once the container is up, the **Anland** button on its card (or **Launch** in
+its details) opens the desktop in the Anland app. The desktop appears after the
+compositor inside the container starts.
 
-Start the container and log in as the normal user. For KDE run `startplasma-wayland`; KDE Mobile uses `startplasmamobile`; GNOME uses `gnome-session --session=gnome`.
+`/run/display.sock` is created by Droidspaces itself: the host runs a broker on
+`<workspace>/Net/anland-<hash>.sock` and bind mounts it into the container. The
+compositor is the producer, the Anland app is the consumer, and the broker only
+relays their handshake and buffer fds
+(`Droidspaces-OSS/src/android/anland/display_daemon.c`).
+
+Start the container and log in as the normal user. For KDE run
+`startplasma-wayland`; KDE Mobile uses `startplasmamobile`; GNOME uses
+`gnome-session --session=gnome`.
 
 ### Fcitx5 input method
 
