@@ -11,9 +11,18 @@ executable. configure-armada-decky.py rewrites the account and paths and still
 masks the vendor channel drop-in. Compat pins the ds v0.0.1 release. No
 node_modules, caches, test output, user settings or Steam data are included.
 
+The 2026-12-24 refresh moved runtime to Freedom 0cc62f14, which refactored
+armada-game-launch: the AppImage probing moved into armada_appimage.py, Decky
+launch wrappers into armada_launch_plugins.py, and the AppImage helper itself is
+armada-image-launch. The base image predates all three, so runtime now pins them
+next to the launcher; armada_turnip stays base-image only, exactly as before.
+Without them the refreshed launcher dies on ImportError before it can start a
+game. The three new files are the only manifest change: the other twelve pinned
+runtime paths were untouched upstream between 93a6a0db and 0cc62f14.
+
 | Bundle | Files | Source |
 | --- | ---: | --- |
-| runtime | 13 | Freedom system_files at the commit recorded in runtime/lock.json |
+| runtime | 16 | Freedom system_files at the commit recorded in runtime/lock.json |
 | control | 44 | Control v2 at the commit recorded in control/lock.json |
 | compat | 30 | Compat ds v0.0.1 release at the commit recorded in compat/lock.json |
 

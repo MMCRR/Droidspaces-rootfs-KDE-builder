@@ -2078,3 +2078,26 @@ Android Anland app       ──consumer hello──┘   （监听 /data/local/D
 **容器内的一个坑**：容器里 `journalctl --user` 不可用（`No journal files were found`），用户级 unit 的日志都在系统日志里，要按 `_SYSTEMD_USER_UNIT=<unit>` 过滤。
 
 **文档修正**：`docs/zh/桌面与Anland.md` 与 `docs/en/desktop-and-anland.md` 原来写着要刷 `virtual-drm-daemon`、装 `app-debug.apk`、手动 bind mount `/data/local/tmp/display_daemon.sock`、开特权模式 + `nocaps`/`noseccomp`——那是 Droidspaces 7.6 之前的老做法。现改为：装 `anland-v5.apk`（5.x）、容器里开 GPU Access + Anland Display、关 Termux:X11/PulseAudio、Plasma 开 Allow Sandboxing，无需特权选项。
+
+## 2026-12-24 runtime pin 刷新到 Freedom 0cc62f14
+
+### 背景
+`~/armadaos-freedom` 已推进到 `0cc62f14`（12-24，Merge PR #394），比 `runtime/lock.json` 里的 `93a6a0db` 多 **91 个提交**，`system_files/` 下 46 个文件变化（26 新增 / 20 修改，+3217 / −206），集中在电源与硬件（`powerbuttond`、`tb322fc-*`/`tb323fu-*` 传感器单元、`armada-hardware-status`、`armada-steam-adaptive-brightness`、`mpv` 视频刷新提示）。
+
+### 与容器直接相关的变化
+- pin 覆盖的 13 个文件里**只有 `armada-game-launch` 被改**（21+/35−）：AppImage 探测逻辑抽到 `armada_appimage.py`，Decky 启动包装抽到 `armada_launch_plugins.py`，并 `import armada_appimage` / `import armada_launch_plugins`，另外调用 `/usr/libexec/armada/armada-image-launch`。
+- 基础镜像（`armadaos-freedom:testing`）里这三个文件都不存在，只刷 13 个文件会让新启动器在 `ImportError` 上直接死掉。所以 manifest 从 13 扩到 **16**，补上这三个文件。`armada_turnip` 仍由基础镜像提供（刷新前就是这样，`armada-game-launch` 一直 import 它）。
+- `armada-plasma-session` 虽被上游改过（新增 `nested_desktop_prefers_usb_keyboard()` 与 `XDG_CONFIG_DIRS` 条件），但 `patch-armada-plasma-session.py` 的精确锚点 `export DESKTOP_SESSION=plasma` + `exec "${ARMADA_STARTPLASMA:-/usr/bin/startplasma-wayland}"` 仍然只出现一次，补丁不会在构建期失败。
+
+### 本轮实际验证（全部在 `~/.cache/armada-pin-refresh-20261224/`）
+- 打包器 `repack.py`：先对**旧** commit `93a6a0db` + 旧 13 文件重打包，产出与仓库内 `payload.zip`、`lock.json` **字节一致**，证明打包规则可复现；再对 `0cc62f14` + 16 文件打包，第二次运行输出 `IDENTICAL`（幂等）。新 archive SHA256 前缀 `67e64c7f7e21`。
+- 隔离根回放（`replay-root`，从运行中容器复制 `/usr/lib/armada`、`/usr/libexec/armada`、`/usr/share/armada`、`/usr/share/decky-plugins`、`/usr/lib/decky-loader`、`/usr/share/decky-loader` 后装入三套 bundle，940 个文件）：
+  - `port-fex-to-box64.py` rc=0，29 条 `ok`，第二次运行全树 sha256 不变（幂等）；
+  - `patch-armada-session-socket.py`、`patch-armada-steam-desktop.py`、`patch-armada-turnip-selection.py`、`configure-armada-decky.py` 全部 rc=0（上一轮因缺 `PluginLoader` 跳过的 decky 配置，这轮补齐二进制后跑通了）。
+- 产物级检查：14 个 Python 文件 `py_compile` 通过，`launch-steam` 与 `armada-decky-sync` `bash -n` 通过；容器内没有 `node`，`dist/index.js` 未做 `node --check`（与上一轮相同）。
+- 测试套件：`python3 -m unittest discover -s tests` → **129 项 OK（skipped=16）**。新增 1 项 `test_runtime_launcher_imports_resolve`，断言启动器 import 的 `armada_*` 模块除 `armada_turnip` 外都在 runtime manifest 里，且三个新文件模式正确（`armada-image-launch` 0755，两个模块 0644）。
+
+### 仍未验证
+- 未重建 RootFS／Podman 镜像，未部署新镜像；新 bundle 未装入运行中的容器。
+- 上游 `armada-game-launch` 的 AppImage 新路径（`armada-image-launch` 助手）未在真实游戏启动中验收。
+- 16 项 root-only 测试未在非 root 环境下复跑（同前）。

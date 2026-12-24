@@ -1,7 +1,11 @@
 {
   "archive": "payload.zip",
-  "archiveSha256": "821c92f744e75e0fffddecfd90fc14ab16be6f4507a81a3c148c9c59573894c5",
+  "archiveSha256": "67e64c7f7e215913487ee54bbec8b77e57a0df1a75c477355a5585316f667893",
   "files": {
+    "usr/lib/armada/armada_appimage.py": {
+      "mode": 420,
+      "sha256": "8639b1eab93e6a9687db8389c86de2f5af615b562f50bcf74ee03635eaf0efe2"
+    },
     "usr/lib/armada/armada_fex_thunks.py": {
       "mode": 420,
       "sha256": "c7cfe61c02ff9967f246aef7d5f63378980be85ac53489e4c226f09e815e417b"
@@ -9,6 +13,10 @@
     "usr/lib/armada/armada_game_tweaks.py": {
       "mode": 420,
       "sha256": "fef819d936e072fb6c71a0d2e2a139e5c2ff9ccc35e3b2ff8df789096e6f7443"
+    },
+    "usr/lib/armada/armada_launch_plugins.py": {
+      "mode": 420,
+      "sha256": "0ddf3a6dd3a72aa2752940b5f1ede047b5b1fe57d385736ad240f7ff28835b9a"
     },
     "usr/lib/armada/armada_os.py": {
       "mode": 420,
@@ -36,7 +44,11 @@
     },
     "usr/libexec/armada/armada-game-launch": {
       "mode": 493,
-      "sha256": "d1a9f5979bc70dda1aad6fbb432e8c1ae209cfd02b1656b6a3e9c501feadf379"
+      "sha256": "b20020b8a5cfa9cceccb3596e969dc039c7553801b3c2510653278d60141c778"
+    },
+    "usr/libexec/armada/armada-image-launch": {
+      "mode": 493,
+      "sha256": "f7003da7ec0a82002fe293b06f6a7f3a4ebd7691a684e7d3c258846ef41eb07b"
     },
     "usr/libexec/armada/launch-steam": {
       "mode": 493,
@@ -57,7 +69,7 @@
   },
   "name": "runtime",
   "provenance": {
-    "commit": "93a6a0dbbd59c5f9a53f33ef3ad27b2e270539d4",
+    "commit": "0cc62f14e74c44c41a0b8833ea07294074db0037",
     "repository": "https://gh.monlor.com/https://github.com/ArmadaOS-Freedom/armadaos-freedom.git",
     "sourcePrefix": "system_files",
     "state": "upstream source before container patches"

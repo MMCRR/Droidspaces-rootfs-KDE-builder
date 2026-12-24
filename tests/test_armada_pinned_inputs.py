@@ -51,7 +51,30 @@ class PinnedInputsTests(unittest.TestCase):
             manifest, files = INSTALL.read_bundle(BUNDLES / name)
             counts[name] = len(files)
             self.assertEqual(files.keys(), manifest["files"].keys())
-        self.assertEqual(counts, {"runtime": 13, "control": 44, "compat": 30})
+        self.assertEqual(counts, {"runtime": 16, "control": 44, "compat": 30})
+
+    def test_runtime_launcher_imports_resolve(self):
+        # The refreshed launcher imports armada_appimage and armada_launch_plugins
+        # and shells out to armada-image-launch. Those are newer than the base
+        # image, so the runtime bundle has to carry them or the launcher dies on
+        # ImportError before it can start a game. armada_turnip stays base-image
+        # only, exactly as it was before the refresh.
+        _, files = INSTALL.read_bundle(BUNDLES / "runtime")
+        manifest, _ = INSTALL.read_bundle(BUNDLES / "runtime")
+        modules = {name.rsplit("/", 1)[-1][:-3] for name in files
+                   if name.startswith("usr/lib/armada/") and name.endswith(".py")}
+        launcher = files["usr/libexec/armada/armada-game-launch"].decode("utf-8")
+        imported = {alias.name for node in ast.walk(ast.parse(launcher))
+                    if isinstance(node, ast.Import) for alias in node.names}
+        imported |= {node.module for node in ast.walk(ast.parse(launcher))
+                     if isinstance(node, ast.ImportFrom) and node.module}
+        launcher_imports = {name for name in imported if name.startswith("armada_")}
+        self.assertIn("armada_appimage", launcher_imports)
+        self.assertEqual(launcher_imports - modules, {"armada_turnip"})
+        self.assertIn("usr/libexec/armada/armada-image-launch", files)
+        self.assertEqual(manifest["files"]["usr/libexec/armada/armada-image-launch"]["mode"], 0o755)
+        for name in ("usr/lib/armada/armada_appimage.py", "usr/lib/armada/armada_launch_plugins.py"):
+            self.assertEqual(manifest["files"][name]["mode"], 0o644)
 
     def test_runtime_install_is_repeatable(self):
         manifest = self.install("runtime")
