@@ -51,7 +51,7 @@ class PinnedInputsTests(unittest.TestCase):
             manifest, files = INSTALL.read_bundle(BUNDLES / name)
             counts[name] = len(files)
             self.assertEqual(files.keys(), manifest["files"].keys())
-        self.assertEqual(counts, {"runtime": 16, "control": 44, "compat": 30})
+        self.assertEqual(counts, {"runtime": 19, "control": 46, "compat": 30})
 
     def test_runtime_launcher_imports_resolve(self):
         # The refreshed launcher imports armada_appimage and armada_launch_plugins

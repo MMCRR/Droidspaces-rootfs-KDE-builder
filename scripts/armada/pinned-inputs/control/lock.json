@@ -1,14 +1,14 @@
 {
   "archive": "payload.zip",
-  "archiveSha256": "1501b7f2d2ecf278113da055811f20cc2540d39730eca07f96ed1464e70fc634",
+  "archiveSha256": "437dddc6607e3e68bf8ab584e47165f30c84dde0c839c30dd41d4b3dd7db93e4",
   "files": {
     "usr/share/decky-plugins/armada-control/dist/index.js": {
       "mode": 420,
-      "sha256": "15c88b68a76292ed8cbfd14fe6ab3690d1ab6b7f27a2227911ad6690daf5f69b"
+      "sha256": "daacfae981f2b1ae7e7abf1031892fff9da9dcbf3d12cb57af310f5c600652d3"
     },
     "usr/share/decky-plugins/armada-control/dist/index.js.map": {
       "mode": 420,
-      "sha256": "4e6061721fcc88c1638a2c0552c42ca86628b4c5e3d828570eabed049bf99495"
+      "sha256": "4f114563d77aff8769b1fffda828d3313527dbad99112f82c461e4e6d463361c"
     },
     "usr/share/decky-plugins/armada-control/licenses/freedom-touch/Decky-API-LICENSE.txt": {
       "mode": 420,
@@ -32,7 +32,7 @@
     },
     "usr/share/decky-plugins/armada-control/main.py": {
       "mode": 420,
-      "sha256": "db73e46ae35b990b293db1e25f90fd08e43dab67a7b45e4df4bf2c6a893da2fa"
+      "sha256": "1c72fa339661fec97d7fd15b7adbfea8a8aba3b4f3130a746788f068ac408bc1"
     },
     "usr/share/decky-plugins/armada-control/package.json": {
       "mode": 420,
@@ -66,6 +66,10 @@
       "mode": 420,
       "sha256": "19a0d01e86c3499009fa96cdf27db7d3177e1d99fd3ed3d7a13fe6228cf46f6e"
     },
+    "usr/share/decky-plugins/armada-control/py_modules/armada_control/launch_plugins.py": {
+      "mode": 420,
+      "sha256": "f52c7079c219f906bc3e9d08c9bb2ac82e6fe30e921d0dd12476a7627f2b8e72"
+    },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/power.py": {
       "mode": 420,
       "sha256": "b7111562379c840f53ed2a50acf6c681bb82b3250c06ca445262f7aaca8f2e16"
@@ -92,11 +96,11 @@
     },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/steam.py": {
       "mode": 420,
-      "sha256": "a0b733f7fa4d1c885ed8442dff557c4d6296ce52389fc11e1a04601c29e48d30"
+      "sha256": "e6f528270dcc9427fc7416af9455cdd214cff1e32a56d3bb4009a3bdb5c5c532"
     },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/system.py": {
       "mode": 420,
-      "sha256": "26a82eb8578c1555ffe03e62d24656057e7af4f350331f4d57b617396c077264"
+      "sha256": "822b4c631ba5ad9ae08f852ff86812ebdb06a3fe565dadc845c13b769756a417"
     },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/tf_library/__init__.py": {
       "mode": 420,
@@ -124,11 +128,11 @@
     },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/touch_controller.py": {
       "mode": 420,
-      "sha256": "8b953d8223ef8e3b3fc0900b6543e4a49d7f56edf0b22b86f7cdc4ca65354a9c"
+      "sha256": "b52001c684a7fc3ab44e4d6eb489259f63185c1b6dfe1eff82f53e79bd09b1cb"
     },
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/tweaks.py": {
       "mode": 420,
-      "sha256": "abe35b521772df7d5ccc4ccada6fc178d8825f8c8856ff78d7275908dc1c8b64"
+      "sha256": "d553337fda6a1e7fd1b7fa796ebb7fe71fb70acf32ee5bca6688666fcef805b8"
     },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/__init__.py": {
       "mode": 420,
@@ -140,7 +144,7 @@
     },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/daemon.py": {
       "mode": 420,
-      "sha256": "5dcc09327f2b968355a4a0ce47ded32fe7bac41793549c906d63c737efcb9b4c"
+      "sha256": "a3b2ffed097b24ed7ae8ccf38f5db8c6232fe5fe105c406031d2f55b3b7844fb"
     },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/draw.py": {
       "mode": 420,
@@ -150,13 +154,17 @@
       "mode": 420,
       "sha256": "7611845d844139e564e9130339b93732d3f3caf18a0ea106197f042f9415fdb8"
     },
+    "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/game_rumble.py": {
+      "mode": 420,
+      "sha256": "ff10659a1becb0cd56ed33f3b27359617c2588fac249f80499697b706704f582"
+    },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/haptics.py": {
       "mode": 420,
-      "sha256": "fc4a458d5d96a768b64ddd64592bea75f25b6be0bab4377e356fc4e33bf650ef"
+      "sha256": "24349d2de3f38679992c6797cab940707e1eaebab74798b3c1dcba77101b8b9c"
     },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/input_adapter.py": {
       "mode": 420,
-      "sha256": "02079fcf04b2822c805a9d393237bb3eb49830ee7122b3c60cb01d476f920cc5"
+      "sha256": "ba57539b49255674f28621d94065dd4dc29ff5ad8bfa08bdb8056e33222acd45"
     },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/layout.py": {
       "mode": 420,
@@ -172,7 +180,7 @@
     },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/runtime_policy.py": {
       "mode": 420,
-      "sha256": "a97c70dee927e1281eebf85c32cf6f04f4a8213d68b2a2083f03343d2da10736"
+      "sha256": "ebbfd4032a3ecd38fbb2a774a080e55283fd9f2d6fdfc8cf5d274c76597c9646"
     },
     "usr/share/decky-plugins/armada-control/py_modules/freedom_touch/session.py": {
       "mode": 420,
@@ -182,7 +190,7 @@
   "name": "control",
   "provenance": {
     "build": "npm ci && npm run build",
-    "commit": "c80d5832f377218c24a3470283b8fb5a56d9c5dc",
+    "commit": "889fb2fe8e9d6c9eefc8a4c96441dc7ce2ae6dcf",
     "packageLockSha256": "18a8bddfa72067a19604f34116a2f5b04dce855af2821de190cc2a7f4335a2bd",
     "repository": "https://gh.monlor.com/https://github.com/ArmadaOS-Freedom/freedom-control.git",
     "state": "built Control v2 before port-fex-to-box64.py"

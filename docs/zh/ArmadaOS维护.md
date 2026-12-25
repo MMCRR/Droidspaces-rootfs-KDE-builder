@@ -2139,3 +2139,59 @@ Android Anland app       ──consumer hello──┘   （监听 /data/local/D
 `tests/test_armada_pinned_pipeline.py`（2 项）：只用仓库内三套 bundle 在临时根回放 `port-fex-to-box64.py` + `patch-armada-turnip-selection.py` + `patch-armada-session-socket.py` + `patch-armada-container-desktop-mode.py`，断言 rc=0、产物 `ast.parse`/`json.loads` 通过、二次回放全树不变。这样下次 pin 刷新如果上游改坏精确锚点，不用等镜像构建就能发现。
 
 全套测试：`python3 -m unittest discover -s tests` → **131 项 OK（skipped=16）**。
+
+## 2026-12-25：Anland PRISM 的可选挂载与单游戏入口
+
+- 现象与取证：K1 Flash 已能加载（PRSN v5，15 层），但原配置只有 `/dev/input`。原探针以 `uint64_t[]` 读取状态，错把 `pNext` 当成 backend。按 `tu_prism_status` 布局重测，建会话后 `backend=0 npu=0 frames=0 generated=0 flow_us=0`；连上 socket 也不等于执行了 DSP 指令。
+- 容器：sysfs 核对 `adsprpc-smd` 为 473:0 后，在没有 nodev 限制的 `/dev` 建立仅 root 可访问的临时节点，`O_RDWR` 成功。Fedora FastRPC 1.0.9 查找的是 `/dev/fastrpc-cdsp`，与 Android 布局不同。未改 SELinux、secure 节点或正在运行的图形会话。已安装 `/usr/bin/armada-prism`。
+- 仓库：仅 `ArmadaOS + anland-wayland + enable_mesa=true` 追加 `/data/local/anland-prism:/run/anland-prism:ro`，不传入 DSP 设备。原来的输入设备只读绑定保留；新配置只影响新导入的容器。先在 Android 端准备服务目录，再启动容器；游戏用 `armada-prism %command%`，只在存在 socket 时默认请求 NPU。没有全局设置 CHROMAPRISM。此变更不打包 ChromaVK、K1 权重或 Android 服务。
+- 验证：生成的配置只有一个 `bind_mounts` 键，3 个新增用例覆盖开关、缺失 socket、显式覆盖及缺参。全套 134 项，跳过 16，失败 0。中文手动构建入口允许关闭 `publish_release`，便于只保留 Actions artifact。
+- 尚未验证：重建镜像的首次导入、Android 宿主目录绑定、真实 V75 负载、游戏中插帧和帧时间。仅有设备可打开不能证明 NPU 已工作。
+
+## 2026-12-25：PRISM 当前容器热挂载与多帧取证
+
+- 证据修正：容器里的 `prism-probe --probe` 返回 `0x72`。跟踪自己的探针只看到 Fedora FastRPC 打开 `/dev/fastrpc-cdsp[-secure]` 得到 `ENOENT`，没有发出 DSP ioctl。因此不能据此断言固件拒绝了模块。APK 的 Android 服务走厂商 libcdsprpc；容器只消费 socket。已清理实验时在容器 tmpfs 建的普通设备节点，生成配置只追加 IPC 目录。
+- 当前容器未重启。把 root:786、0750 的专用工作区目录只读 bind 到 `/run/anland-prism`（ro,nosuid,nodev,noexec），允许本次测试把已就绪的 socket 链接进来，不需要更改 `/run/display.sock`。这是临时测试挂载，不是 Droidspaces 已完成正式目录绑定。新导入时仍由 Droidspaces 绑定整个 `/data/local/anland-prism`，服务重启后可见新 socket。
+- 在 Adreno 750 上显式提交 `vkCmdPrismExecuteCHROMA` 并回读。GPU + K1 在 1280×720 跑完 16 帧，输出 15 次变化，一次历史重置，未生成额外帧。使用独立的 TEST-SCALAR 测试服务，256×128 第 4 帧 RESET 即显示 backend=1、flow_us=0，第 5 帧才有非零计时；第 9 帧后让测试服务退出，第 10 帧已回退 backend=0、connected=0，计时仍可能是旧值。强制请求不存在的 IPC 端点时，验收探针按预期返回 3。不能把 backend 或旧计时单独作为 NPU 证据。
+- 两条连接反向位移、非整块边界、重置、socket 硬链接与清理均在容器本地验证。V75 编译的同一光流源文件还在 QEMU Hexagon v73 上通过五组位移测试（模拟 QuRT 锁，不是硬件）。builder 134 项，16 跳过，0 失败。
+- 尚未验证：Android 正式应用签名及安装、厂商 FastRPC 与真实 V75、宿主到容器的跨环境硬链接、正式目录绑定、新镜像首次导入和游戏性能。验收需匹配 CDSP 自检、已知位移及真实帧请求和回读，不能用模拟服务代替。
+
+## 2026-12-25：PRISM 真机 CDSP-V75 光流、帧率对照与断线回退
+
+- 现象与定位：SM8650 上 Android 默认命名空间找不到 `libcdsprpc.so`，但随后 `FastRPC libcdsprpc.so via SP-HAL` 成功。厂商日志确认已打开 `libprism_skel.so`，探针也记录 `open=1 read=1 close=1`。此时的 `0x80000406` 是动态加载失败，不是文件不存在。
+- Anland 修复：`prismd/dsp/build.sh` 同时指定 `-z max-page-size=4096` 和 `-z separate-loadable-segments`。仅前者仍报 `0x80000406`；将四个 `PT_LOAD` 文件偏移分开到 `0/0x1000/0x2000/0x3000` 后，旧入口报 `0x1`。`prismd/dsp/flow.c` 再按 FastRPC `mod_table` v1 修正句柄 ABI：open `0x00020001` 写输出句柄，close `0x01000010` 读输入句柄，普通调用校验句柄。最终自检 `CDSP-V75 self-test dx=-32 dy=0 conf=255`。
+- 验收路径：宿主校验本地签名 APK（`com.anland.consumer`，versionCode 484）和包内 `libprismd.so` 的 SHA-256 后，直接以前台进程运行该 helper。自检通过才将 socket 硬链接至上节的临时只读挂载，容器核对同一 inode、链接数 2、属主 0:786、权限 0660。`/usr/bin/armada-prism` 与 builder 脚本逐字节一致。CDSP 的 HVX 只负责光流，K1 Flash 仍在 Adreno 750 上执行。
+- 正确性：两连接反向位移在 128×24、259×77、1280×720 每方向分别验证 14、210、13904 块，全部匹配且 `conf=255`。Vulkan 多帧提交和回读通过；256×128、640×360、1280×720 的宿主平均 RPC 分别为 2629、17116、51579 µs。1920×1080 输入实际下发 960×536，平均 34679 µs。RPC 计时不是整帧耗时。
+- 断线：256×128 第 7 帧 `backend=1 connected=1 flow_us=2434`；第 9 帧后停服，第 10、16 帧均为 `backend=0 connected=0`。`flow_us=2494` 是保留的旧值。16 帧回读变化 15 次，`resets=1 generated=0`；宿主 `timed_replies=5 helper_rc=0`，容器 `PASS drop`，测试 socket 已移除。
+
+对照使用 `armada-prism chromart-bench --mode hybrid --backend rq --res 1280x720 --prism 1280x720 --prism-track A --warmup 10 --frames 48`，固定 `PRISM_ENH=0`，只切换 `PRISM_NPU=0/1`。确认输出为 `Track A+ (OF)`、1.00×、`FG=1x`；Track B 使用场景运动矢量，不适合测光流卸载。两轮 GPU 频率读数均为 578，VVL 错误为 0。
+
+| 执行次序 | GPU 光流 FPS | CDSP 光流 FPS | 相对提升 | 宿主计时回复（含预热） |
+| --- | ---: | ---: | ---: | ---: |
+| GPU → CDSP | 13.3506 | 14.4788 | 8.45% | 53 |
+| CDSP → GPU | 13.4093 | 14.3918 | 7.33% | 54 |
+
+两组平均帧率之比对应 **+7.89%**，仅适用于这次开启 PRISM 的短测。关闭 PRISM 时为 30.95 FPS（GPU 频率读数 1000），不能将卸载收益解释成相对原生渲染的加速或插帧收益。
+
+**仍未验证**：已装 417 与本地 484 的签名证书不同，未覆盖安装；未测应用设置开关拉起服务、正式目录绑定和新镜像首次导入、断线后自动重连、游戏长测或插帧。测试结束后临时挂载保留，helper 未常驻。
+## 2026-12-26：ChromaVK/PRISM 融入构建流程、游戏实测与泛光修复
+
+- 构建融入：`ArmadaOS.Dockerfile` 在 `install-mesa` 之后新增一段，从固定源码编译 Mesa-Chromaos 并覆盖发行版 Mesa。上游固定在 `Project-ChromaOS/Mesa-Chromaos` 的 `add82fda88f328adf9a7e37efa224f2d49978b39`（已含 `VK_CHROMA_prism`），KGSL 后端等 4 个提交以补丁系列 `scripts/armada/anland/mesa-chromaos/0001..0004-*.patch` 随仓库发布，因为那 4 个提交此前只存在于本机、未推送任何远端。门控为 `ENABLE_mesa_ARG=true` 且 `DISPLAY_BACKEND=anland-wayland` 且 `CHROMAVK_ARG=true`（默认 true，workflow 未暴露）。
+- 复现参数：`--prefix=/usr/local --libdir=lib64 --buildtype=debugoptimized -Ddebug=false -Db_ndebug=true -Dgallium-drivers=freedreno,llvmpipe,zink -Dvulkan-drivers=freedreno,swrast -Dfreedreno-kmds=kgsl,msm -Dplatforms=x11,wayland -Dglx=dri -Degl=enabled -Dllvm=enabled -Dbuild-tests=false -Dgallium-rusticl=false`。与真机上实际产出包的 `intro-buildoptions` 逐项比对为 0 差异；`debug=false`/`b_ndebug=true` 是必要的，否则 NIR 校验断言会在基准测试中 abort。
+- 安装映射：`libgallium-27.0.0-devel.so`、`libEGL_mesa.so.0.0.0`、`libGLX_mesa.so.0.0.0`、`dri/libdril_dri.so` 覆盖 stock 并 `strip --strip-unneeded`（strip 后哈希与容器内已部署文件逐一相等）；`libvulkan_chromavk.so` 复制为 `libvulkan_freedreno.so` 以复用 stock ICD 名；ICD 由构建产物自带的 `chromavk_icd.aarch64.json` 改写；模型落在 `/usr/share/chromaos/prism/prism_dlss5_multi_400k_fp16.bin`（802480 字节，SHA-256 `3bc7f22e…`，来源 HF `mycode002/prism-k1-flash`，以 pinned-inputs 包固定）；`libgbm` 保持 stock。工具链在同一条 RUN 内 `dnf history undo` 回滚。
+- 构建断言：补丁数 4、修改文件 29、变更条目 34、5 个 kgsl 源文件存在、`git rev-parse HEAD` 等于固定提交、`VK_CHROMA_prism` 符号存在、无 `.debug_info`、`ldd` 无缺失依赖、ICD `api_version` 为 1.4.370。本地验证：`sh -n` 全部 14 段 heredoc 通过；对 `add82fda88f` 干净树应用 4 个补丁成功；`meson setup` 用上述参数实跑成功；builder 测试 145 项（16 跳过）全通过。
+- 游戏实测：Slay the Spire 2（AppID 2868840，box64 + Godot，`--rendering-driver vulkan`）经 `armada-prism` 启动后，日志从 frame=10 持续 `backend=NPU-HVX npuConn=1 flow≈22–31 ms`（观测到 frame=19140+）；游戏进程 fd 直连 `/data/local/anland-prism/prismd.sock`，对端 SELinux 域 `u:r:ksu:s0`，确认光流真的卸载到 CDSP-V75，而不是仅设置了环境变量。
+- 泛光根因：离屏探针（1600×720 八级灰阶 + 白块 + 白条纹，固定 `PRISM_NPU=0 PRISM_ENH=0 CHROMAPRISM_SHARP=0`，只切 `PRISM_NN_SR`）显示 K1 关闭时所有区域 delta=+0.000000；开启时纯黑 0→0.0689、0.35 灰→0.4880、条纹间黑 0→0.1424。即 K1 Flash 神经路径整体抬升暗部与中间调并在亮边旁渗光，与“画面泛着光”的观感一致，与 NPU 光流无关。
+- 修复：`armada-prism.sh` 默认改为 `PRISM_NN_SR=0`（保留 `PRISM_NPU=1` 光流卸载与 `CHROMAPRISM=inplace`），K1 改为显式 `PRISM_NN_SR=1` 才开；同时把默认模型路径改成驱动实际探测的 `prism_dlss5_multi_400k_fp16.bin`（此前脚本写的是 `prism_k1_flash_fp16.bin`，与 Mesa 探测路径不一致）。真机确认：`PRISM_NN_SR=0 CHROMAPRISM_SHARP=0 armada-prism %command%` 启动后泛光消失，NPU 光流仍在。
+- 端到端构建验证（2026-12-26，容器内实跑）：把 12b 段按 Dockerfile 原样抽出（仅跳过 dnf 安装/回滚，编译依赖本机已有），仓库指向本地固定树，`MESA_JOBS=8`，1701 个 ninja 目标约 7 分钟编完，`verify_rc=0`，所有断言通过。产物与原验证组合比对：`dri/libdril_dri.so`、`00-turnip-defaults.conf` 逐字节相同；其余库哈希不同，原因是 `__FILE__` 里嵌入的源码路径字符串长度不同（部署版 `../../Mesa-Chromaos/src/…`，沙盒版 `../src/…`），导出符号集合完全一致。功能验证：用新构建的 ICD 跑 `vulkaninfo --summary`，枚举到 `ChromaVK Adreno (TM) 750`、`driverInfo=… Mesa 27.0.0-devel (git-add82fda88)`，扩展含 `VK_CHROMA_prism`；用新驱动跑 `edge gpu 1600 720 10` 探针，K1 关/开两组 15 个区域的 in/out/peak/delta 与部署驱动逐行一致（首行仅 socket 名不同，因未设 `PRISMD_SOCKET`）。
+- 无法在容器内验证的部分：`podman` 可用（buildah 1.43.5）但 rootless 因 `newuidmap` 未设 setuid 失败，root 拉取镜像 90 秒超时未完成（`/var/lib/containers` 为空），因此 `docker buildx build --target export` 的整镜像流程仍需 GitHub Actions 执行。
+- 未验证：本容器内无法运行 BuildKit，完整镜像构建需推送后由 GitHub Actions（ubuntu-24.04-arm）验证；镜像内新增 Mesa 编译预计增加约 15–30 分钟构建时长；覆盖安装不修改 RPM 数据库，回滚需 `dnf reinstall -y mesa-vulkan-drivers mesa-dri-drivers mesa-libEGL mesa-libGL`。
+
+## 2026-12-26 runtime pin 刷新到 Freedom b7eb1e81、Control pin 刷新到 889fb2fe
+
+- 上游：`armadaos-freedom` 12-25 推到 `b7eb1e81`（旧 pin `0cc62f14` 起 21 提交 / 16 非 merge；主体是 Lenovo 设备内核与 s2idle，唯一进容器的变化是 Decky 更新改用签名索引）；`freedom-control` 12-24 推到 `889fb2fe`（旧 pin `c80d5832` 起 13 提交）。
+- runtime 16 → 19 文件，新增 `updates/channel_selection.py`、`updates/decky_index.py`、`updates/decky_source.py`，`decky_channel.py` 更新为读取用户选中通道。`channel_selection.py` 必须同批带上：新的 `decky_channel.py` 调 `read_selected_channel()`，容器内旧版本无该函数（容器 `grep` 无命中），只刷 `decky_channel.py` 会在每次通道查询时 `AttributeError`。archive SHA256 前缀 `d213ef2cf06e`。
+- control 44 → 46 文件，新增 `py_modules/armada_control/launch_plugins.py`、`py_modules/freedom_touch/game_rumble.py`；13 个文件内容变化（`dist/index.js` 与 map、`main.py`、`steam.py`、`system.py`、`touch_controller.py`、`tweaks.py`、`daemon.py`、`haptics.py`、`input_adapter.py`、`runtime_policy.py`）。`packageLockSha256` 未变（`18a8bddf…`）。archive `437dddc6607e`。
+- 构建方式：`gh api repos/ArmadaOS-Freedom/freedom-control/tarball/889fb2fe`（`git clone` 经 `gh.monlor.com` 403、经 `gh-proxy.com` 超时）；`dnf install nodejs22 npm`（容器原本无 node）；在 `decky/armada-control` 下 `npm ci`（224 包，28s）+ `npm run build`（v0.4.3，rollup 12.8s）。
+- 验证：重打包沿用 12-24 的 `repack.py` 规则（runtime 19 文件，二次运行幂等）；`node --check dist/index.js` 通过；新增/变化 Python 文件 `py_compile` 通过；runtime bundle 内 `channel_selection.py` 确认含 `read_selected_channel` 与 `DEFAULT_STATE_PATH`。测试套件 **145 项 OK（skipped=16）**，其中 `test_armada_pinned_pipeline.py` 已在隔离根用新 bundle 回放 `port-fex-to-box64.py` 等适配器，说明新 control 树的精确锚点仍成立。
+- 未验证：未重建镜像（等 CI）；新 bundle 未装进运行中容器。

@@ -1,6 +1,6 @@
 {
   "archive": "payload.zip",
-  "archiveSha256": "67e64c7f7e215913487ee54bbec8b77e57a0df1a75c477355a5585316f667893",
+  "archiveSha256": "d213ef2cf06ef63649d64280629702eca11875ed74caef3734c94abae63a8027",
   "files": {
     "usr/lib/armada/armada_appimage.py": {
       "mode": 420,
@@ -26,9 +26,21 @@
       "mode": 420,
       "sha256": "b6e769532a7107fd44a3f8d58703cb88188188121b28f5ade80a8ea721de18f0"
     },
+    "usr/lib/armada/updates/channel_selection.py": {
+      "mode": 420,
+      "sha256": "aefb6a425342dccd307904eababc48076993fe5c53ef4a355238116568cb2170"
+    },
     "usr/lib/armada/updates/decky_channel.py": {
       "mode": 420,
-      "sha256": "41ebf9aa2aa25a01dabbfa9adf88d897341748ee0ac98ec112264f0bb8cdb201"
+      "sha256": "ff9b74b8c6b03a2a895c59bf1d1ec117e4d07b42c32d17861249a62e281afe67"
+    },
+    "usr/lib/armada/updates/decky_index.py": {
+      "mode": 420,
+      "sha256": "c02b57c8fac478692b88f9f1bccb8a6af1b5a12f1df9b0e8170ee3b61da7bcd4"
+    },
+    "usr/lib/armada/updates/decky_source.py": {
+      "mode": 420,
+      "sha256": "efb22432014ed87954b95ad06d3b78883baaa73318cadd9eaea9459d676fe721"
     },
     "usr/lib/armada/updates/decky_ui.py": {
       "mode": 420,
@@ -69,7 +81,7 @@
   },
   "name": "runtime",
   "provenance": {
-    "commit": "0cc62f14e74c44c41a0b8833ea07294074db0037",
+    "commit": "b7eb1e813f7363327dc5d46f76fa47df6f639bb4",
     "repository": "https://gh.monlor.com/https://github.com/ArmadaOS-Freedom/armadaos-freedom.git",
     "sourcePrefix": "system_files",
     "state": "upstream source before container patches"

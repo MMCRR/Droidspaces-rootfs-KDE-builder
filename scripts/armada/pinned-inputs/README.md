@@ -20,11 +20,32 @@ Without them the refreshed launcher dies on ImportError before it can start a
 game. The three new files are the only manifest change: the other twelve pinned
 runtime paths were untouched upstream between 93a6a0db and 0cc62f14.
 
+The 2026-12-26 refresh moved runtime to Freedom b7eb1e81 (Decky updates now
+verify a signed release index) and Control to 889fb2fe (touch gamepad auto-hide,
+Y700 resolution presets, sleep log CRLF fix, Steam library tracking). Runtime
+now also pins updates/decky_index.py, updates/decky_source.py and
+updates/channel_selection.py: the refreshed decky_channel.py reads the selected
+channel through channel_selection.read_selected_channel(), which the base image
+and the previous pin lack, so every lookup would raise AttributeError without
+it. The other pinned runtime paths and every base-image Decky module are
+unchanged upstream between the two commits. Control gained
+py_modules/armada_control/launch_plugins.py and
+py_modules/freedom_touch/game_rumble.py; package-lock.json is unchanged.
+
 | Bundle | Files | Source |
 | --- | ---: | --- |
-| runtime | 16 | Freedom system_files at the commit recorded in runtime/lock.json |
-| control | 44 | Control v2 at the commit recorded in control/lock.json |
+| runtime | 19 | Freedom system_files at the commit recorded in runtime/lock.json |
+| control | 46 | Control v2 at the commit recorded in control/lock.json |
 | compat | 30 | Compat ds v0.0.1 release at the commit recorded in compat/lock.json |
+| prism | 1 | PRISM K1 Flash FP16 weights (Hugging Face mycode002/prism-k1-flash) at the digest in prism/lock.json |
+
+prism is a single binary weight file installed at
+usr/share/chromaos/prism/prism_dlss5_multi_400k_fp16.bin, which is the first path
+the Mesa-Chromaos PRISM loader probes. The bundle keeps the original upstream
+file name and SHA-256 in its provenance block. The weights are only useful when
+the ChromaVK driver is present, so the Dockerfile installs them under the same
+ENABLE_mesa_ARG/CHROMAVK_ARG gate as the driver build. The launcher keeps neural
+super-resolution off by default; the model is there for the opt-in.
 
 Each lock.json records the source revision, build/provenance information, payload
 ZIP SHA256, every installed path, file SHA256 and mode. Compat additionally records
