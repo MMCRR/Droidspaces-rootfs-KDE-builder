@@ -38,6 +38,9 @@ ARG ENABLE_zh_tz_ARG
 ARG ENABLE_binfmt_ARG
 ARG ENABLE_yj_ARG
 ARG ENABLE_mesa_ARG
+# ChromaVK/PRISM replaces the Mesa userspace from source on top of install-mesa.
+# Only the Mesa + Anland Wayland combination has a KGSL driver to build against.
+ARG CHROMAVK_ARG=true
 ARG ENABLE_kfgj_ARG
 ARG ENABLE_zip_ARG
 ARG ENABLE_docker_ARG
@@ -1509,6 +1512,14 @@ TimeoutStopSec=12
 TimeoutStopFailureMode=kill
 EOF_GAMESCOPE_UX
 EOF_RUN
+# Opt-in per game only; no PRISM variables in the desktop or gamescope session.
+COPY scripts/armada/anland/armada-prism.sh /tmp/armada-prism.sh
+RUN if [ "$ENABLE_mesa_ARG" = "true" ] && [ "$DISPLAY_BACKEND" = "anland-wayland" ]; then \
+        bash -n /tmp/armada-prism.sh && \
+        install -m 0755 /tmp/armada-prism.sh /usr/bin/armada-prism && \
+        test -x /usr/bin/armada-prism; \
+    fi && rm -f /tmp/armada-prism.sh
+
 # Use Zink over the shared Turnip driver for the ARM Steam UI on Anland.
 # Native KGSL GL fails CEF's GBM/dma-buf sharing; XRandR needs early real symbols.
 COPY scripts/armada/anland/armada-steam-anland.sh /usr/libexec/armada/steam-anland-env
@@ -2500,6 +2511,166 @@ RUN if [ "$ENABLE_mesa_ARG" = "true" ]; then \
     else \
         echo "--> [跳过] 未开启 Mesa 驱动安装"; \
     fi
+
+# --- 12b. ChromaVK / PRISM Mesa from pinned source ---------------------------
+# The stock Mesa and the install-mesa archive carry Turnip but not ChromaVK.
+# ChromaVK is the freedreno Vulkan driver with the KGSL backend plus the
+# built-in VK_CHROMA_prism layer that offloads optical flow to the Hexagon NPU.
+# Upstream Project-ChromaOS/Mesa-Chromaos already carries ChromaVK/PRISM; the
+# KGSL port sits on top of that commit as a patch series in this repository,
+# because those commits are published nowhere else. Building from source here
+# keeps the driver reproducible from a pinned commit instead of a local build.
+# The install replaces files owned by the stock RPMs in place, so it has to run
+# after install-mesa above.
+ARG MESA_CHROMAOS_REPOSITORY=https://github.com/Project-ChromaOS/Mesa-Chromaos.git
+ARG MESA_CHROMAOS_COMMIT=add82fda88f328adf9a7e37efa224f2d49978b39
+ARG MESA_JOBS=4
+COPY scripts/armada/anland/mesa-chromaos /tmp/mesa-chromaos-patches/
+RUN <<'EOF_RUN'
+set -eux
+if [ "$ENABLE_mesa_ARG" != "true" ] || [ "$DISPLAY_BACKEND" != "anland-wayland" ] \
+        || [ "$CHROMAVK_ARG" != "true" ]; then
+    echo "--> [跳过] 未启用 ChromaVK/PRISM 驱动"
+    rm -rf /tmp/mesa-chromaos-patches
+    exit 0
+fi
+
+BUILD_ROOT=/var/tmp/mesa-chromaos-build
+SRC="$BUILD_ROOT/src"
+STAGE=/var/tmp/mesa-chromaos-stage
+rm -rf "$BUILD_ROOT" "$STAGE"
+install -d -m 0755 "$BUILD_ROOT" "$STAGE"
+
+# build-only toolchain, rolled back with `dnf history undo` at the end so the
+# compiler stack never survives into the image.
+dnf -y install --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+    gcc gcc-c++ meson ninja-build pkgconf-pkg-config git-core tar patch \
+    python3 python3-mako python3-packaging python3-pyyaml \
+    bison flex glslang llvm-devel libdrm-devel systemd-devel libzstd-devel \
+    wayland-devel wayland-protocols-devel libX11-devel libxcb-devel \
+    libXext-devel libXrandr-devel libxshmfence-devel libXxf86vm-devel \
+    zlib-ng-compat-devel expat-devel xorg-x11-proto-devel libglvnd-devel
+TOOLCHAIN_TX=$(dnf history list --reverse --json 2>/dev/null \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)[-1]["id"])')
+test -n "$TOOLCHAIN_TX"
+
+# inputs: the pinned upstream commit, then the KGSL patch series on top.
+git init -q "$SRC"
+git -C "$SRC" remote add origin "$MESA_CHROMAOS_REPOSITORY"
+# A depth-1 fetch of an arbitrary commit needs uploadpack.allowReachableSHA1InWant;
+# fall back to a full fetch of the branch when the server refuses it.
+if git -C "$SRC" fetch --quiet --depth 1 origin "$MESA_CHROMAOS_COMMIT" 2>/dev/null; then
+    git -C "$SRC" checkout --quiet FETCH_HEAD
+else
+    git -C "$SRC" fetch --quiet origin
+    git -C "$SRC" checkout --quiet "$MESA_CHROMAOS_COMMIT"
+fi
+test "$(git -C "$SRC" rev-parse HEAD)" = "$MESA_CHROMAOS_COMMIT"
+
+# The series is 4 commits: 29 files modified, 5 added. Assert both so a partial
+# apply cannot silently produce a driver without the KGSL backend.
+test "$(find /tmp/mesa-chromaos-patches -name '[0-9][0-9][0-9][0-9]-*.patch' | wc -l)" = 4
+for patch in /tmp/mesa-chromaos-patches/[0-9][0-9][0-9][0-9]-*.patch; do
+    git -C "$SRC" apply --check "$patch"
+    git -C "$SRC" apply "$patch"
+done
+test "$(git -C "$SRC" diff --numstat | wc -l)" = 29
+test "$(git -C "$SRC" status --porcelain -uall | wc -l)" = 34
+for file in kgsl_bo.c kgsl_device.c kgsl_pipe.c kgsl_priv.h kgsl_ringbuffer_sp.c; do
+    test -f "$SRC/src/freedreno/drm/kgsl/$file"
+done
+
+# configure
+# These are the options the driver was validated with on the device. debug=false
+# and b_ndebug=true are load-bearing: with assertions enabled the NIR validator
+# aborts inside the benchmark, and -O2 without debug info is the deployed shape.
+meson setup "$BUILD_ROOT/build" "$SRC" \
+    --prefix=/usr/local --libdir=lib64 \
+    --buildtype=debugoptimized -Ddebug=false -Db_ndebug=true \
+    -Dgallium-drivers=freedreno,llvmpipe,zink \
+    -Dvulkan-drivers=freedreno,swrast \
+    -Dfreedreno-kmds=kgsl,msm \
+    -Dplatforms=x11,wayland -Dglx=dri -Degl=enabled \
+    -Dllvm=enabled -Dbuild-tests=false -Dgallium-rusticl=false
+ninja -C "$BUILD_ROOT/build" -j "$MESA_JOBS"
+DESTDIR="$STAGE" ninja -C "$BUILD_ROOT/build" install
+
+# install
+# The stage lands under /usr/local because that prefix is baked into the build
+# (including the Vulkan loader rpath); the files are then placed where the
+# stock Mesa RPMs live. libgbm is deliberately left stock: that is the
+# combination the driver was validated in.
+STAGED="$STAGE/usr/local"
+install -d -m 0755 /usr/lib64/dri /usr/share/drirc.d /usr/share/vulkan/icd.d
+for lib in libgallium-27.0.0-devel.so libEGL_mesa.so.0.0.0 libGLX_mesa.so.0.0.0 libvulkan_chromavk.so; do
+    test -f "$STAGED/lib64/$lib"
+    install -m 0755 "$STAGED/lib64/$lib" "/usr/lib64/$lib"
+    strip --strip-unneeded "/usr/lib64/$lib"
+done
+install -m 0755 "$STAGED/lib64/dri/libdril_dri.so" /usr/lib64/dri/libdril_dri.so
+strip --strip-unneeded /usr/lib64/dri/libdril_dri.so
+# The stock freedreno ICD already points at libvulkan_freedreno.so; keep that
+# name so nothing else in the image has to learn about chromavk.
+install -m 0755 /usr/lib64/libvulkan_chromavk.so /usr/lib64/libvulkan_freedreno.so
+install -m 0644 "$STAGED/share/drirc.d/00-turnip-defaults.conf" /usr/share/drirc.d/00-turnip-defaults.conf
+# Rewrite the ICD from the build's own manifest so api_version matches the
+# driver instead of whatever the stock package advertised.
+python3 - "$STAGED/share/vulkan/icd.d/chromavk_icd.aarch64.json" <<'PY_ICD'
+import json, sys
+icd = json.load(open(sys.argv[1]))
+icd["ICD"]["library_path"] = "/usr/lib64/libvulkan_freedreno.so"
+with open("/usr/share/vulkan/icd.d/freedreno_icd.aarch64.json", "w") as out:
+    out.write(json.dumps(icd, indent=4, sort_keys=True) + "\n")
+PY_ICD
+
+# clean up
+rm -rf "$BUILD_ROOT" "$STAGE" /tmp/mesa-chromaos-patches
+dnf -y history undo "$TOOLCHAIN_TX" --skip-unavailable \
+    --setopt=clean_requirements_on_remove=False || true
+dnf clean all
+rm -rf /var/cache/dnf/* /var/cache/libdnf5/* 2>/dev/null || true
+
+# verify: the driver has to work without the compiler stack.
+test -f /usr/lib64/libvulkan_freedreno.so
+# VK_CHROMA_prism is the whole point of this driver; without the symbol the
+# build silently produced plain Turnip.
+grep -aq 'VK_CHROMA_prism' /usr/lib64/libvulkan_freedreno.so
+# Stripped: no debug sections left, matching the deployed driver. Checked by
+# section name so the check does not depend on binutils surviving the rollback.
+if grep -aq '\.debug_info' /usr/lib64/libvulkan_freedreno.so; then
+    echo 'libvulkan_freedreno.so still carries debug info' >&2
+    exit 1
+fi
+# No unresolved runtime dependency left behind by the toolchain rollback.
+if ldd /usr/lib64/libvulkan_freedreno.so | grep 'not found' >&2; then
+    echo 'libvulkan_freedreno.so has unresolved dependencies' >&2
+    exit 1
+fi
+# The ICD has to point at the file that was just installed, with the version the
+# driver reports.
+python3 - <<'PY_CHECK'
+import json
+icd = json.load(open("/usr/share/vulkan/icd.d/freedreno_icd.aarch64.json"))
+assert icd["ICD"]["library_path"] == "/usr/lib64/libvulkan_freedreno.so", icd
+assert icd["ICD"]["api_version"] == "1.4.370", icd
+PY_CHECK
+# The KGSL entry point the compositor and the games use must be present.
+for symbol in tu_knl_kgsl; do
+    grep -aq "$symbol" /usr/lib64/libvulkan_freedreno.so
+done
+EOF_RUN
+
+# PRISM K1 Flash weights. The driver probes this path first; the launcher keeps
+# neural super-resolution off unless the player opts in, but the weights have to
+# be in the image for the opt-in to work.
+COPY scripts/armada/pinned-inputs/prism /tmp/armada-pinned-prism/
+RUN if [ "$ENABLE_mesa_ARG" = "true" ] && [ "$DISPLAY_BACKEND" = "anland-wayland" ] \
+        && [ "$CHROMAVK_ARG" = "true" ]; then \
+        python3 /usr/libexec/armada/install-pinned-inputs --bundle /tmp/armada-pinned-prism && \
+        test -s /usr/share/chromaos/prism/prism_dlss5_multi_400k_fp16.bin; \
+    else \
+        echo "--> [跳过] 未启用 PRISM 权重安装"; \
+    fi && rm -rf /tmp/armada-pinned-prism
 
 # Portal packages are explicitly denied and removed as a family. Use rpm --nodeps
 # so Fedora's portal recommendations from Firefox/Plasma do not remove those apps.

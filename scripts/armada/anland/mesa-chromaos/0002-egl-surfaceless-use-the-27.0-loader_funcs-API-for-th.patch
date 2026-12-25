@@ -1,0 +1,56 @@
+From c61501a08ca537cff725839ee86e3cc227f27948 Mon Sep 17 00:00:00 2001
+From: sjszero <811559890@qq.com>
+Date: Fri, 25 Dec 2026 00:56:05 +0800
+Subject: [PATCH 2/4] egl/surfaceless: use the 27.0 loader_funcs API for the
+ kgsl probe
+
+---
+ src/egl/drivers/dri2/platform_surfaceless.c | 35 +++++++++++++++------
+ 1 file changed, 25 insertions(+), 10 deletions(-)
+
+diff --git a/src/egl/drivers/dri2/platform_surfaceless.c b/src/egl/drivers/dri2/platform_surfaceless.c
+index b7ee071c1b4..809c463ad1f 100644
+--- a/src/egl/drivers/dri2/platform_surfaceless.c
++++ b/src/egl/drivers/dri2/platform_surfaceless.c
+@@ -396,16 +396,31 @@ dri2_initialize_surfaceless(struct _egl_display *disp)
+ 
+    if (!driver_loaded && disp->Options.Kgsl) {
+       dri2_dpy->fd_render_gpu = loader_open_device("/dev/kgsl-3d0");
+-      dri2_dpy->driver_name = strdup("kgsl");
+-      dri2_detect_swrast_kopper(disp);
+-      driver_loaded = true;
+-      if (driver_loaded) {
+-         dri2_dpy->loader_extensions = image_loader_extensions;
+-      } else {
+-         free(dri2_dpy->driver_name);
+-         dri2_dpy->driver_name = NULL;
+-         close(dri2_dpy->fd_render_gpu);
+-         dri2_dpy->fd_render_gpu = -1;
++      if (dri2_dpy->fd_render_gpu >= 0) {
++         dri2_dpy->fd_display_gpu = dri2_dpy->fd_render_gpu;
++         dri2_dpy->driver_name = strdup("kgsl");
++
++         if (dri2_dpy->driver_name) {
++            dri2_detect_swrast_kopper(disp);
++            dri2_dpy->loader_funcs = &image_loader_funcs;
++
++            /* KGSL is not enumerated as a DRM device, but it still needs a
++             * DRI screen before dri2_setup_screen() reads screen caps.
++             */
++            if (dri2_create_screen(disp)) {
++               driver_loaded = true;
++            } else {
++               _eglLog(_EGL_WARNING, "DRI2: failed to create kgsl screen");
++            }
++         }
++
++         if (!driver_loaded) {
++            free(dri2_dpy->driver_name);
++            dri2_dpy->driver_name = NULL;
++            close(dri2_dpy->fd_render_gpu);
++            dri2_dpy->fd_display_gpu = -1;
++            dri2_dpy->fd_render_gpu = -1;
++         }
+       }
+    }
+ 

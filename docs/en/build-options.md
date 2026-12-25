@@ -54,6 +54,30 @@ Choose the target, desktop, display backend, and optional features on the GitHub
 
 For exact defaults, see `.github/workflows/build-rootfs-releases-en.yml` and `build-rootfs-releases.yml`. `enable_systemd257` is experimental and adds build time. Systems already at systemd 257 or older skip installation; details are in the [script guide](../../scripts/README_english.md).
 
+## ChromaVK / PRISM driver
+
+On ArmadaOS with `display_backend=anland-wayland` and `enable_mesa=true`, the image **compiles the Mesa-Chromaos driver from pinned source** after `install-mesa` and installs it over the distribution Mesa files. The prebuilt Turnip archive that `install-mesa` unpacks has no ChromaVK, so this step cannot be dropped:
+
+| Input | Pin |
+| --- | --- |
+| Upstream repository | `https://github.com/Project-ChromaOS/Mesa-Chromaos.git` (`MESA_CHROMAOS_REPOSITORY`) |
+| Upstream commit | `add82fda88f328adf9a7e37efa224f2d49978b39` (`MESA_CHROMAOS_COMMIT`), already carrying `VK_CHROMA_prism` and the PRISM model path |
+| KGSL backend patches | `scripts/armada/anland/mesa-chromaos/0001..0004-*.patch` (4 commits, 29 files changed, 5 added) |
+| PRISM K1 weights | `scripts/armada/pinned-inputs/prism/` (`lock.json` plus a deterministic `payload.zip`) |
+
+The build installs the compiler stack, compiles, installs and then rolls the toolchain back with `dnf history undo` inside a single `RUN`, so no compiler survives into the image. What lands on disk is the combination validated on the device:
+
+- `/usr/lib64/libgallium-27.0.0-devel.so`, `libEGL_mesa.so.0.0.0`, `libGLX_mesa.so.0.0.0`, `dri/libdril_dri.so`: stock files overwritten and `strip --strip-unneeded`.
+- `/usr/lib64/libvulkan_chromavk.so` is also copied to `/usr/lib64/libvulkan_freedreno.so` to keep the stock ICD file name; `/usr/share/vulkan/icd.d/freedreno_icd.aarch64.json` is generated from the build's own ICD so `api_version` follows the driver.
+- `/usr/share/drirc.d/00-turnip-defaults.conf` and the model at `/usr/share/chromaos/prism/prism_dlss5_multi_400k_fp16.bin`.
+- Both `libgbm` files stay stock: that is the validated combination.
+
+The build asserts the patch count, the changed file count, the `VK_CHROMA_prism` symbol, `api_version` and a clean `ldd`, so it cannot silently produce plain Turnip.
+
+Pass `--build-arg CHROMAVK_ARG=false` to skip it (the workflow does not expose this switch). To roll back to the distribution driver run `dnf reinstall -y mesa-vulkan-drivers mesa-dri-drivers mesa-libEGL mesa-libGL`; overwriting does not touch the RPM database, so `rpm -V` reports these files as modified and that is expected.
+
+The `armada-prism %command%` launch option injects `PRISM_NPU=1` and `CHROMAPRISM=inplace` but leaves neural enhancement **off by default** (`PRISM_NN_SR=0`): the K1 model lifts shadows across the whole frame, which reads as a glow. Opt in explicitly with `PRISM_NN_SR=1 armada-prism %command%` when you want it.
+
 ## Skipping Google Chrome
 
 Desktop images install Google Chrome by default (`none` command-line images never install it). Chrome comes from the `google-chrome-stable` package of Google's official repository, and the build also writes a launcher wrapper and desktop entries, so uninstalling the package alone leaves files behind under `/usr/local` and in the home directory. If you do not need Chrome, turn `enable_chrome` off and the image will contain no Chrome files at all:
@@ -107,7 +131,8 @@ Native and QEMU builds generate `container.config` from the effective build opti
 | Docker enabled | `net_mode=nat`; otherwise keep the app default |
 | Snapdragon GPU support enabled | `enable_gpu_mode=1` |
 | Anland Next | `bind_mounts=/data/local/tmp/awl:/run/anland` |
-| ArmadaOS (all supported desktops and backends) | `bind_mounts=/dev/input:/dev/input:ro`, a read-only input-device directory bind |
+| ArmadaOS (all supported desktops and backends) | Keep `/dev/input:/dev/input:ro` in `bind_mounts` |
+| ArmadaOS + Anland Wayland + `enable_mesa=true` | Append `/data/local/anland-prism:/run/anland-prism:ro` to the same line. Android prismd owns FastRPC. Only the socket directory is shared; no DSP device or vendor libraries are exposed to the container. |
 | `enable_zh_tz=true` (Chinese locale and Shanghai timezone) | `dns_servers=114.114.114.114` |
 
 Mount paths are set through `bind_mounts`; environment variables cannot be set through this file. When the host kernel does not support user namespaces, the corresponding KDE option remains checked but disabled and unavailable.

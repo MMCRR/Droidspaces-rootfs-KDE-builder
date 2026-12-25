@@ -40,6 +40,8 @@ matching directory rather than at the root, and update the `COPY` lines in
 |---|---|
 | `armada-gamescope-startup.sh` | Read the startup FIFO without a deadline when the Anland consumer is absent. |
 | `patch-armada-gamescope-startup.py` | Patch the vendor session for Anland startup and optional fullscreen mode. |
+| `armada-prism.sh` | `armada-prism %command%` opts one game into ChromaVK TSR. Start the Android Anland PRISM helper before starting the container so the IPC directory exists. No global injection, no automatic frame generation; ChromaVK and K1 weights are separate prerequisites. Neural super-resolution stays off (`PRISM_NN_SR=0`) because the K1 model lifts shadows across the frame; opt in with `PRISM_NN_SR=1`. |
+| `mesa-chromaos/` | Patch series applied on top of the pinned Mesa-Chromaos commit that the Dockerfile builds the ChromaVK/PRISM driver from. The KGSL backend commits are published nowhere else, so they travel with this repository. |
 | `armada-steam-anland.sh` | Force Zink/Turnip and the XRandR preload for the Steam client under Anland. |
 | `patch-armada-plasma-session.py` | Give the standalone Plasma session an Anland producer environment. |
 | `patch-armada-container-desktop-mode.py` | Point Armada Control's desktop-mode read at the container session state. |

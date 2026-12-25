@@ -17,6 +17,9 @@ PLUGIN_DIRS = {
     "usr/share/decky-plugins/armada-compat",
 }
 RUNTIME_PREFIXES = ("usr/libexec/armada/", "usr/lib/armada/", "usr/share/armada/")
+# PRISM neural weights consumed by the Mesa-Chromaos Vulkan driver. Only the
+# driver's own model directory is writable through this installer.
+PRISM_PREFIXES = ("usr/share/chromaos/prism/",)
 RUNTIME_FILES = {"usr/lib/decky-loader/armada-decky-sync"}
 
 def safe_path(name):
@@ -25,6 +28,7 @@ def safe_path(name):
             or str(path) != name or chr(92) in name):
         raise ValueError(f"unsafe input path: {name}")
     if not (name in RUNTIME_FILES or name.startswith(RUNTIME_PREFIXES)
+            or name.startswith(PRISM_PREFIXES)
             or any(name.startswith(p + "/") for p in PLUGIN_DIRS)):
         raise ValueError(f"unexpected input destination: {name}")
     return path

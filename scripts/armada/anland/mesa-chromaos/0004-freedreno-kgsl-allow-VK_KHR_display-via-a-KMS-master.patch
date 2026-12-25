@@ -1,0 +1,77 @@
+From 7d463fbc959749657bcc190235b2c67bee5a04f8 Mon Sep 17 00:00:00 2001
+From: sjszero <811559890@qq.com>
+Date: Fri, 25 Dec 2026 01:50:54 +0800
+Subject: [PATCH 4/4] freedreno/kgsl: allow VK_KHR_display via a KMS master fd
+ fallback
+
+---
+ src/freedreno/vulkan/tu_knl_kgsl.cc | 33 ++++++++++++++++++++++++-----
+ 1 file changed, 28 insertions(+), 5 deletions(-)
+
+diff --git a/src/freedreno/vulkan/tu_knl_kgsl.cc b/src/freedreno/vulkan/tu_knl_kgsl.cc
+index dcd675a8d90..a3e69a54366 100644
+--- a/src/freedreno/vulkan/tu_knl_kgsl.cc
++++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
+@@ -16,6 +16,8 @@
+ #include "ion/ion_4.19.h"
+ #include "msm_kgsl.h"
+ 
++#include <xf86drmMode.h>
++#include "util/libdrm.h"
+ #include "util/libsync.h"
+ #include "util/os_file.h"
+ #include "util/timespec.h"
+@@ -2100,13 +2102,32 @@ tu_kgsl_get_raytracing(int fd)
+    return value;
+ }
+ 
++/* The KGSL node is not a DRM device, so VK_KHR_display has no KMS master to
++ * open from it.  Look for a KMS-capable card node instead and fall back to
++ * no display support (-1) when there is none, rather than failing the
++ * instance the way the DRM backend does not have to.
++ */
++static int
++kgsl_open_drm_master(void)
++{
++   for (int i = 0; i < 16; i++) {
++      char path[32];
++      snprintf(path, sizeof(path), "/dev/dri/card%d", i);
++      int master_fd = open(path, O_RDWR | O_CLOEXEC);
++      if (master_fd < 0)
++         continue;
++      if (drmIsKMS(master_fd))
++         return master_fd;
++      close(master_fd);
++   }
++   return -1;
++}
+ VkResult
+ tu_knl_kgsl_load(struct tu_instance *instance, int fd)
+ {
+-   if (instance->vk.enabled_extensions.KHR_display) {
+-      return vk_errorf(instance, VK_ERROR_INITIALIZATION_FAILED,
+-                       "I can't KHR_display");
+-   }
++   int master_fd = -1;
++   if (instance->vk.enabled_extensions.KHR_display)
++      master_fd = kgsl_open_drm_master();
+ 
+    struct tu_physical_device *device = static_cast<struct tu_physical_device *>(
+       vk_zalloc(&instance->vk.alloc, sizeof(*device), 8,
+@@ -2167,7 +2188,7 @@ tu_knl_kgsl_load(struct tu_instance *instance, int fd)
+    /* kgsl version check? */
+ 
+    device->instance = instance;
+-   device->master_fd = -1;
++   device->master_fd = master_fd;
+    device->local_fd = fd;
+    device->kgsl_dma_fd = dma_fd;
+ 
+@@ -2285,5 +2306,7 @@ fail:
+    vk_free(&instance->vk.alloc, device);
+    if (dma_fd >= 0)
+       close(dma_fd);
++   if (master_fd >= 0)
++      close(master_fd);
+    return result;
+ }

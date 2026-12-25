@@ -1,0 +1,20 @@
+{
+  "archive": "payload.zip",
+  "archiveSha256": "7748ec974c884dd7486708b27b71f2e2afe31498ed2bd9ea6484ba79c5bc51ea",
+  "files": {
+    "usr/share/chromaos/prism/prism_dlss5_multi_400k_fp16.bin": {
+      "mode": 420,
+      "sha256": "3bc7f22e1b2eb3539be55059774e9da672ea49fade41e42841bb000dee61d666"
+    }
+  },
+  "name": "prism",
+  "provenance": {
+    "file": "prism_k1_flash_fp16.bin",
+    "repository": "https://huggingface.co/mycode002/prism-k1-flash",
+    "sha256": "3bc7f22e1b2eb3539be55059774e9da672ea49fade41e42841bb000dee61d666",
+    "size": 802480,
+    "state": "PRISM K1 Flash FP16 weights; installed under the name the Mesa-Chromaos PRISM loader probes by default"
+  },
+  "replaceDirectories": [],
+  "schema": 1
+}

@@ -30,7 +30,12 @@ write_rootfs_config() {
             printf '%s\n' 'net_mode=nat'
         fi
         if [[ "$target" == ArmadaOS ]]; then
-            printf '%s\n' 'bind_mounts=/dev/input:/dev/input:ro'
+            local mounts=/dev/input:/dev/input:ro
+            if [[ "$gpu" == 1 && "$anland" == 1 ]]; then
+                # One comma-separated key. The Android service replaces its socket on restart.
+                mounts+=,/data/local/anland-prism:/run/anland-prism:ro
+            fi
+            printf 'bind_mounts=%s\n' "$mounts"
         elif [[ "$desktop" == anland-next ]]; then
             printf '%s\n' 'bind_mounts=/data/local/tmp/awl:/run/anland'
         fi

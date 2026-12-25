@@ -122,6 +122,11 @@ on:
         required: true
         type: boolean
         default: false
+      publish_release:
+        description: 发布正式 Release（关闭时只上传 Actions 产物）
+        required: true
+        type: boolean
+        default: true
       wayland_package_repository:
         description: Wayland 软件包仓库（公开的 owner/repository）
         required: true
@@ -137,6 +142,7 @@ jobs:
     uses: ./.github/workflows/build-rootfs-core.yml
     with:
       ui_language: zh
+      publish_release: ${{ inputs.publish_release }}
       build_target: ${{ inputs.build_target }}
       custom_username: ${{ inputs.custom_username }}
       desktop: ${{ inputs.desktop }}
